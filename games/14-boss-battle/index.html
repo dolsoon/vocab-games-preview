@@ -1,0 +1,1822 @@
+<!doctype html>
+<!--
+  게임명: 보스전 (Boss Battle)
+  전경 동기 레버: 도전(challenge) → 숙달(mastery). 학습자가 Player에서 Achiever로 넘어가는 순간을 노린다. 1인 플레이.
+  사용 문항유형: 가(뜻풀이-명사개념) · 나(맥락의미-용언) · 라(유의어) — 모두 밑줄 맥락문장 + 뜻/유의어 보기. 정답 = options[answer-1].
+  난이도(difficulty) 사용법: 학년별로 difficulty가 가장 높은(=가장 어려운) 낱말만 모아, 쉬운 보스 → 어려운 보스 순으로 3단계 보스 군집을 만든다.
+    같은 보스 안에서도 더 어려운 낱말일수록 정답 시 더 큰 피해를 준다(damage = 낱말 난이도에 비례). 보스 단계가 오를수록 평균 난이도가 올라간다.
+  match→cultivate: 가장 어려운 낱말로 보스를 구성해 도전감을 학습자 학년에 맞추고(match→도전을 숙달로 전환),
+    승리 후 "이 보스의 어려운 낱말들" 복습으로 점수가 아니라 무엇을 배웠는지를 짚어 능력감을 키운다(cultivate).
+
+  업그레이드(2026-06):
+   (1) 6종 보스 이미지(assets/bosses/*.png)를 단계·인카운터 순서로 매핑하고, HP가 줄수록 균열·어두워짐·탈채도 단계를 입힌다.
+       정답=피격(번쩍+흔들림+타격 스파크), 오답=보스 반격(돌진+붉은 화면 가장자리), 처치=산산조각 후 카드 공개.
+   (2) 공유 카드 컬렉션(shared/cards.js) 연동: 보스를 잡으면 보스 카드를 획득. 전투 시작 시 "이기면 이 카드를 얻어요!" 미리보기.
+       처치 시 이번 판 성취도(남은 하트·도달 단계·무실수)로 specialness 점수를 만들고, 보스별 개인 최고기록을 갱신하면 improved=true,
+       처음 획득이면 first=true → rarityFromScore로 희귀도 결정 → award → 카드 공개(반짝임). 누구나 처치하면 최소 커먼은 받는다(형평성).
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>보스전</title>
+<script src="../../data/items.js"></script>
+<!-- 공유 카드 컬렉션 레이어 (로컬 스크립트, 외부 의존성 0) -->
+<script src="../../shared/cards.js"></script>
+<script>
+  // 이미지 경로는 루트(../../) 기준 상대경로로 해석
+  if (window.VocabCards) {
+    VocabCards.config({ base: "../../" });
+    // 카탈로그를 한 번 등록해 두면 앨범에서 미획득 슬롯(빈 카드)까지 보여줄 수 있다.
+    VocabCards.registerCatalog("boss-battle", [
+      {id:"boss:1-stone-golem",     game:"boss-battle", gameLabel:"보스전", kind:"boss", title:"스톤 골렘", image:"assets/bosses/1-stone-golem.png"},
+      {id:"boss:2-flame-beast",     game:"boss-battle", gameLabel:"보스전", kind:"boss", title:"불꽃 사자", image:"assets/bosses/2-flame-beast.png"},
+      {id:"boss:3-frost-wraith",    game:"boss-battle", gameLabel:"보스전", kind:"boss", title:"서리 망령", image:"assets/bosses/3-frost-wraith.png"},
+      {id:"boss:4-shadow-dragon",   game:"boss-battle", gameLabel:"보스전", kind:"boss", title:"그림자 용", image:"assets/bosses/4-shadow-dragon.png"},
+      {id:"boss:5-thunder-serpent", game:"boss-battle", gameLabel:"보스전", kind:"boss", title:"번개 뱀",   image:"assets/bosses/5-thunder-serpent.png"},
+      {id:"boss:6-crystal-guardian",game:"boss-battle", gameLabel:"보스전", kind:"boss", title:"수정 기사", image:"assets/bosses/6-crystal-guardian.png"}
+    ]);
+  }
+</script>
+<style>
+  :root{
+    /* stone-arena palette tuned to the cover art (mossy grey golem, torch glow, cyan/purple aura) */
+    --bg:#15130f; --surface:#2a2620; --surface2:#332e26; --line:#4a4336;
+    --text:#f3ecde; --muted:#b9ad95; --brand:#6fd4ff; --brand2:#8b6fd4;
+    --ok:#7ec96a; --no:#ff7a3a; --warn:#ffc04d;
+    --stone:#3a352b; --stone-lo:#241f18; --stone-hi:#5c5444; --moss:#7d8a4f;
+    --torch:#ff8c2a; --torch-hot:#ffd25a; --aura:#6fd4ff; --aura2:#a98bff;
+    --r:16px; --pad:18px;
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+    --pixel:"Courier New",ui-monospace,Menlo,Consolas,monospace; /* retro system mono for headings */
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    color:var(--text); font-family:var(--font);
+    line-height:1.5; -webkit-text-size-adjust:100%;
+    min-height:100vh; min-height:100dvh;
+    position:relative;
+    /* torch-lit ancient stone arena backdrop: warm side glows + stone-grey wall + floor */
+    background:
+      radial-gradient(70% 50% at 6% 32%, rgba(255,140,42,.20), transparent 60%),
+      radial-gradient(70% 50% at 94% 32%, rgba(255,140,42,.20), transparent 60%),
+      radial-gradient(120% 80% at 50% 120%, rgba(111,212,255,.07), transparent 55%),
+      linear-gradient(180deg, #1b1813 0%, #15130f 48%, #100e0a 100%);
+    background-attachment:fixed;
+  }
+  /* faint stone-block texture wash over the whole arena (decorative, behind content) */
+  body::before{
+    content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(255,255,255,.018) 0 2px, transparent 2px 46px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.10) 0 2px, transparent 2px 64px);
+    background-size:auto, auto;
+    opacity:.6;
+  }
+  .wrap{max-width:560px; margin:0 auto; padding:16px 14px calc(28px + env(safe-area-inset-bottom)); position:relative; z-index:1;}
+  h1{
+    font-family:var(--pixel); font-weight:800; letter-spacing:.5px;
+    font-size:1.55rem; margin:.2em 0 .1em;
+    text-shadow:0 2px 0 #000, 0 0 14px rgba(255,140,42,.35);
+  }
+  .sub{color:var(--muted); font-size:.95rem; margin:0 0 16px;}
+  /* chunky stone panel: hard stepped border + carved highlight/shadow edges */
+  .card{
+    background:linear-gradient(180deg, var(--surface) 0%, var(--stone-lo) 100%);
+    border:2px solid #15120d; border-radius:6px; padding:var(--pad); margin:12px 0;
+    box-shadow:
+      inset 0 2px 0 rgba(255,255,255,.06),
+      inset 0 0 0 2px var(--line),
+      0 4px 0 #100d09, 0 8px 18px rgba(0,0,0,.45);
+  }
+  .hidden{display:none !important;}
+  .muted{color:var(--muted);}
+  .small{font-size:.85rem;}
+  .center{text-align:center;}
+
+  /* buttons */
+  button{font-family:inherit; cursor:pointer;}
+  .btn{
+    width:100%; min-height:52px; border-radius:6px; border:2px solid #15120d;
+    background:linear-gradient(180deg, var(--surface2) 0%, var(--stone-lo) 100%);
+    color:var(--text); font-size:1.05rem; font-weight:600;
+    padding:12px 14px; margin:8px 0;
+    transition:transform .06s ease, box-shadow .12s ease, background .15s ease, border-color .15s ease;
+    text-align:left;
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.07), inset 0 0 0 1px var(--line), 0 4px 0 #100d09;
+  }
+  .btn:hover{border-color:var(--torch);}
+  .btn:active{transform:translateY(3px); box-shadow:inset 0 2px 0 rgba(255,255,255,.07), inset 0 0 0 1px var(--line), 0 1px 0 #100d09;}
+  .btn:focus-visible{outline:3px solid var(--torch); outline-offset:2px;}
+  .btn.primary{
+    background:linear-gradient(180deg,#ffa64d 0%, var(--torch) 60%, #d9631e 100%);
+    border:2px solid #7a3a10; color:#2a1405; text-align:center; font-weight:800;
+    text-shadow:0 1px 0 rgba(255,255,255,.35);
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.4), 0 4px 0 #7a3a10, 0 0 16px rgba(255,140,42,.4);
+  }
+  .btn.primary:active{box-shadow:inset 0 2px 0 rgba(255,255,255,.4), 0 1px 0 #7a3a10, 0 0 12px rgba(255,140,42,.4);}
+  .btn.ghost{background:transparent; text-align:center; box-shadow:inset 0 0 0 1px var(--line); border-color:var(--line);}
+  .grade-row{display:flex; gap:8px; flex-wrap:wrap;}
+  .grade-row .btn{flex:1 1 40%; min-width:120px; margin:6px 0; text-align:center;}
+
+  /* HUD */
+  .hud{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:4px;}
+  .tier-chip{
+    background:linear-gradient(180deg, var(--surface2), var(--stone-lo));
+    border:2px solid #15120d; border-radius:6px;
+    box-shadow:inset 0 0 0 1px var(--line), 0 2px 0 #100d09;
+    padding:6px 12px; font-weight:800; font-size:.9rem; white-space:nowrap;
+    font-family:var(--pixel); color:var(--torch-hot); letter-spacing:.5px;
+  }
+  .lives{font-size:1.25rem; letter-spacing:2px; line-height:1; filter:drop-shadow(0 0 4px rgba(255,122,58,.5));}
+  .lives .gone{opacity:.28; filter:grayscale(1);}
+
+  /* boss stage = the torch-lit stone arena */
+  .stage{
+    position:relative; border-radius:8px; padding:30px 14px 16px;
+    border:2px solid #15120d; overflow:hidden;
+    /* ancient stone wall: dark archway centred behind boss, warm torch wash at the sides, stone floor at the base */
+    background:
+      radial-gradient(60% 75% at 50% 8%, #0a0806 0%, rgba(10,8,6,.7) 40%, transparent 70%),
+      radial-gradient(50% 60% at 10% 30%, rgba(255,140,42,.22), transparent 60%),
+      radial-gradient(50% 60% at 90% 30%, rgba(255,140,42,.22), transparent 60%),
+      linear-gradient(180deg, #3a352b 0%, #2a261e 58%, #201c16 70%, #15120d 100%);
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.05), inset 0 0 0 2px var(--line), 0 4px 0 #100d09, 0 10px 22px rgba(0,0,0,.5);
+  }
+  /* carved stone-block seams across the back wall (decor) */
+  .stage::before{
+    content:""; position:absolute; inset:0; pointer-events:none; z-index:0;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, transparent 1px 34px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 1px, transparent 1px 52px);
+    opacity:.5;
+  }
+  /* two flanking stone pillars (decor) */
+  .arena-pillar{
+    position:absolute; top:0; bottom:0; width:34px; pointer-events:none; z-index:0;
+    background:
+      linear-gradient(90deg, #15120d, var(--stone-hi) 30%, var(--stone) 55%, var(--stone-lo) 100%),
+      repeating-linear-gradient(0deg, rgba(0,0,0,.28) 0 2px, transparent 2px 22px);
+    background-blend-mode:multiply;
+    box-shadow:0 0 14px rgba(0,0,0,.5);
+    image-rendering:pixelated;
+  }
+  .arena-pillar.left{left:0; border-right:2px solid #100d09;}
+  .arena-pillar.right{right:0; border-left:2px solid #100d09; transform:scaleX(-1);}
+  /* stone floor strip with a center path, at the base of the arena (decor) */
+  .arena-floor{
+    position:absolute; left:0; right:0; bottom:0; height:30px; pointer-events:none; z-index:0;
+    background:
+      radial-gradient(60% 120% at 50% 0%, rgba(111,212,255,.10), transparent 60%),
+      repeating-linear-gradient(90deg, var(--stone) 0 30px, #15120d 30px 32px),
+      linear-gradient(180deg, var(--stone-hi), var(--stone-lo));
+    background-blend-mode:overlay, normal, normal;
+    border-top:2px solid #100d09;
+    opacity:.9;
+  }
+  /* torch flames pinned to the pillars (decor); flicker via @keyframes */
+  .torch{
+    position:absolute; top:20px; width:16px; height:24px; pointer-events:none; z-index:1;
+    border-radius:50% 50% 46% 46%;
+    background:radial-gradient(circle at 50% 70%, var(--torch-hot) 0%, var(--torch) 45%, #d9531e 80%, transparent 100%);
+    box-shadow:0 0 22px 8px rgba(255,140,42,.55), 0 0 44px 18px rgba(255,140,42,.22);
+    image-rendering:pixelated;
+  }
+  .torch.left{left:9px;} .torch.right{right:9px;}
+  .torch::after{ /* small torch holder */
+    content:""; position:absolute; left:50%; bottom:-10px; transform:translateX(-50%);
+    width:8px; height:12px; background:linear-gradient(180deg,#5c5444,#241f18); border-radius:2px;
+  }
+  .torch{animation:flicker 1.1s ease-in-out infinite;}
+  .torch.right{animation-delay:.45s;}
+  @keyframes flicker{
+    0%,100%{transform:scaleY(1) translateY(0); opacity:.95;}
+    25%{transform:scaleY(1.14) translateY(-1px); opacity:1;}
+    50%{transform:scaleY(.92) translateY(1px); opacity:.88;}
+    75%{transform:scaleY(1.07) translateY(-1px); opacity:1;}
+  }
+  /* screen-edge red vignette — pulses when the boss attacks (.attacking) */
+  .stage .danger-vignette{
+    content:""; position:absolute; inset:0; pointer-events:none; z-index:3;
+    border-radius:8px; opacity:0;
+    box-shadow:inset 0 0 40px 6px rgba(255,60,30,.0);
+    background:radial-gradient(120% 90% at 50% 50%, transparent 55%, rgba(255,50,25,.45) 100%);
+  }
+  .stage.attacking .danger-vignette{animation:dangerPulse .5s ease;}
+  @keyframes dangerPulse{
+    0%{opacity:0;} 30%{opacity:1;} 100%{opacity:0;}
+  }
+  /* keep stage content above the decor layers (float stays absolute — set z-index only) */
+  .boss-name,.boss-fig,.hp-wrap{position:relative; z-index:2;}
+  .float{z-index:4;}
+
+  .stage.attacking{animation:shake .4s ease;}
+  @keyframes shake{
+    0%,100%{transform:translateX(0);}
+    20%{transform:translateX(-7px);} 40%{transform:translateX(7px);}
+    60%{transform:translateX(-5px);} 80%{transform:translateX(5px);}
+  }
+  .boss-name{font-size:1.1rem; font-weight:800; text-align:center; margin:0 0 4px; font-family:var(--pixel); letter-spacing:.5px; text-shadow:0 2px 0 #000;}
+  .boss-name .crown{color:var(--warn);}
+
+  /* ===== boss figure: now a real boss IMAGE with HP-based damage states ===== */
+  .boss-fig{
+    width:148px; height:148px; margin:6px auto 10px; position:relative;
+    transition:transform .15s ease, filter .25s ease;
+    animation:bossIdle 3.4s ease-in-out infinite; /* subtle idle wobble */
+  }
+  @keyframes bossIdle{
+    0%,100%{transform:translateY(0) rotate(0);}
+    50%{transform:translateY(-4px) rotate(.6deg);}
+  }
+  /* cyan/purple energy aura pulsing behind the boss (decor) */
+  .boss-fig::before{
+    content:""; position:absolute; inset:-14px; z-index:0; pointer-events:none;
+    border-radius:50%;
+    background:radial-gradient(circle, rgba(111,212,255,.35) 0%, rgba(169,139,255,.22) 45%, transparent 72%);
+    animation:auraPulse 2.2s ease-in-out infinite;
+    filter:blur(2px);
+  }
+  @keyframes auraPulse{
+    0%,100%{transform:scale(.92); opacity:.55;}
+    50%{transform:scale(1.08); opacity:.95;}
+  }
+  /* the boss portrait image */
+  .boss-fig .boss-img{
+    position:relative; z-index:1;
+    width:100%; height:100%; display:block; object-fit:contain;
+    image-rendering:auto;
+    border-radius:14px;
+    filter:drop-shadow(0 6px 14px rgba(0,0,0,.6)) drop-shadow(0 0 10px rgba(111,212,255,.35));
+    transition:filter .35s ease;
+  }
+  /* DAMAGE STATES — driven by data-dmg on .boss-fig (0=healthy ... 3=near death).
+     Each stage darkens + desaturates the portrait a little more. */
+  .boss-fig[data-dmg="1"] .boss-img{filter:brightness(.92) saturate(.9) drop-shadow(0 6px 14px rgba(0,0,0,.6));}
+  .boss-fig[data-dmg="2"] .boss-img{filter:brightness(.8) saturate(.62) contrast(1.06) drop-shadow(0 4px 12px rgba(255,60,40,.35)) drop-shadow(0 6px 14px rgba(0,0,0,.65));}
+  .boss-fig[data-dmg="3"] .boss-img{filter:brightness(.66) saturate(.4) contrast(1.14) drop-shadow(0 0 16px rgba(255,55,30,.6)) drop-shadow(0 6px 14px rgba(0,0,0,.7));}
+  /* crack overlay — drawn with layered gradients, intensity grows with damage stage */
+  .boss-fig .cracks{
+    position:absolute; inset:0; z-index:2; pointer-events:none; border-radius:14px;
+    opacity:0; transition:opacity .35s ease; mix-blend-mode:screen;
+    background:
+      linear-gradient(58deg,  transparent 47%, rgba(255,255,255,.0) 48%, rgba(20,16,12,.85) 49%, rgba(255,255,255,.18) 50%, transparent 51%),
+      linear-gradient(122deg, transparent 38%, rgba(20,16,12,.8) 39%, rgba(255,255,255,.16) 40%, transparent 41%),
+      linear-gradient(95deg,  transparent 62%, rgba(20,16,12,.75) 63%, rgba(255,255,255,.14) 64%, transparent 65%);
+  }
+  .boss-fig[data-dmg="1"] .cracks{opacity:.45;}
+  .boss-fig[data-dmg="2"] .cracks{opacity:.75;}
+  .boss-fig[data-dmg="3"] .cracks{opacity:1;}
+  /* shaky idle when badly hurt */
+  .boss-fig[data-dmg="3"]{animation:bossIdle 3.4s ease-in-out infinite, hurtShiver .6s steps(4) infinite;}
+  @keyframes hurtShiver{0%{transform:translateX(0)}25%{transform:translateX(-1.5px)}75%{transform:translateX(1.5px)}100%{transform:translateX(0)}}
+
+  /* hit spark — flashes on a correct answer (added/removed by .boss-fig.hit) */
+  .boss-fig .spark{
+    content:""; position:absolute; left:50%; top:46%; width:80px; height:80px;
+    transform:translate(-50%,-50%) scale(0); pointer-events:none; z-index:3; opacity:0;
+    background:
+      radial-gradient(circle, #fff 0%, var(--torch-hot) 30%, rgba(255,140,42,.0) 70%),
+      conic-gradient(from 0deg, transparent 0 8deg, rgba(255,210,90,.9) 8deg 12deg, transparent 12deg 90deg,
+        rgba(255,210,90,.9) 90deg 94deg, transparent 94deg 180deg,
+        rgba(255,210,90,.9) 180deg 184deg, transparent 184deg 270deg,
+        rgba(255,210,90,.9) 270deg 274deg, transparent 274deg 360deg);
+    border-radius:50%;
+  }
+  .boss-fig.hit .spark{animation:hitSpark .35s ease-out;}
+  @keyframes hitSpark{
+    0%{transform:translate(-50%,-50%) scale(.2) rotate(0); opacity:1;}
+    100%{transform:translate(-50%,-50%) scale(1.4) rotate(40deg); opacity:0;}
+  }
+  .boss-fig.hit{animation:hit .3s ease;}
+  @keyframes hit{
+    0%{transform:scale(1) rotate(0);}
+    30%{transform:scale(.9) rotate(-6deg);}
+    60%{transform:scale(1.05) rotate(4deg);}
+    100%{transform:scale(1) rotate(0);}
+  }
+  /* 피격 플래시 — 흰색으로 날아가지 않게 밝기를 낮추고 채도를 살린다. 글로우는 캐릭터 스킬색. */
+  .boss-fig.hit .boss-img{filter:brightness(1.35) saturate(1.5) drop-shadow(0 0 18px var(--skill-c, var(--torch-hot))) !important;}
+  .boss-fig.lunge{animation:lunge .4s ease;}
+  @keyframes lunge{
+    0%,100%{transform:translateY(0) scale(1);}
+    45%{transform:translateY(14px) scale(1.12);}
+  }
+  .boss-fig.lunge .boss-img{filter:brightness(1.08) saturate(1.1) drop-shadow(0 0 16px var(--no)) !important;}
+  /* DEFEAT — shatter/crumble burst then fade out */
+  .boss-fig.defeated{animation:none;}
+  .boss-fig.defeated .boss-img{animation:shatter .85s ease forwards;}
+  @keyframes shatter{
+    0%{transform:scale(1) rotate(0); opacity:1; filter:brightness(2) saturate(.4);}
+    18%{transform:scale(1.12) rotate(-3deg); filter:brightness(3) saturate(0);}
+    100%{transform:scale(.4) rotate(14deg) translateY(28px); opacity:0; filter:brightness(.2) saturate(0) blur(3px);}
+  }
+  .boss-fig.defeated .cracks{opacity:1; animation:crackBurst .6s ease forwards;}
+  @keyframes crackBurst{0%{opacity:1}100%{opacity:0; transform:scale(1.3)}}
+  /* shatter shards flung outward on defeat */
+  .shards{position:absolute; left:50%; top:46%; width:0; height:0; z-index:5; pointer-events:none;}
+  .shards i{
+    position:absolute; left:0; top:0; width:10px; height:10px; border-radius:2px;
+    background:linear-gradient(135deg,#fff,var(--torch-hot)); opacity:0;
+  }
+  .shards.go i{animation:shard .7s ease-out forwards;}
+  @keyframes shard{
+    0%{opacity:1; transform:translate(0,0) scale(1) rotate(0);}
+    100%{opacity:0; transform:translate(var(--dx),var(--dy)) scale(.3) rotate(220deg);}
+  }
+
+  /* HP bar */
+  .hp-wrap{margin:2px 0 6px;}
+  .hp-top{display:flex; justify-content:space-between; align-items:baseline; margin-bottom:5px;}
+  .hp-top .hp-label{font-weight:700; font-size:.9rem;}
+  .hp-top .hp-num{color:var(--muted); font-size:.82rem;}
+  .hp-track{
+    height:18px; background:#1a1009; border:2px solid #15120d; border-radius:5px; overflow:hidden;
+    box-shadow:inset 0 2px 3px rgba(0,0,0,.6), inset 0 0 0 1px var(--line);
+  }
+  .hp-fill{
+    height:100%; width:100%; border-radius:3px;
+    background:linear-gradient(90deg,#7ee08a,#3ecf8e 55%,#2bbf7a);   /* 기본=초록(체력 많음) */
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.35), 0 0 10px rgba(62,207,142,.5);
+    transition:width .45s cubic-bezier(.2,.8,.2,1), background .3s, box-shadow .3s;
+  }
+  .hp-fill.hp-mid{ background:linear-gradient(90deg,#ffe07a,#ffba3a 55%,#ff9a2a); box-shadow:inset 0 2px 0 rgba(255,255,255,.35),0 0 10px rgba(255,180,60,.55); }
+  .hp-fill.hp-low{ background:linear-gradient(90deg,#ff8a6b,#ff5a4a 55%,#e0331c); box-shadow:inset 0 2px 0 rgba(255,255,255,.3),0 0 12px rgba(255,70,50,.6); animation:hpPulse 1s ease-in-out infinite; }
+  @keyframes hpPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.25)}}
+
+  /* damage / status float */
+  .float{
+    position:absolute; left:50%; top:46%; transform:translate(-50%,-50%);
+    font-weight:900; font-size:1.6rem; pointer-events:none; opacity:0;
+    font-family:var(--pixel); text-shadow:0 2px 0 #000;
+  }
+  .float.show{animation:floatUp .9s ease forwards;}
+  .float.dmg{color:var(--torch-hot); text-shadow:0 2px 0 #000, 0 0 12px var(--torch);}
+  .float.miss{color:#ff4d2a; text-shadow:0 2px 0 #000, 0 0 12px rgba(255,60,30,.7);}
+  @keyframes floatUp{
+    0%{opacity:0; transform:translate(-50%,-30%) scale(.7);}
+    20%{opacity:1;}
+    100%{opacity:0; transform:translate(-50%,-130%) scale(1.1);}
+  }
+
+  /* reward preview (battle intro) — "이기면 이 카드를 얻어요!" */
+  .reward-preview{
+    display:flex; align-items:center; gap:12px; margin:0 0 12px;
+    border:2px solid #15120d; box-shadow:inset 0 0 0 1px var(--line), 0 3px 0 #100d09;
+    border-radius:8px; padding:10px 12px;
+    background:linear-gradient(180deg, rgba(124,92,255,.14), var(--stone-lo));
+  }
+  .reward-preview .rp-thumb{
+    flex:0 0 56px; width:56px; height:56px; border-radius:10px; overflow:hidden;
+    border:2px solid var(--aura2); box-shadow:0 0 12px rgba(169,139,255,.45);
+    background:#0b0f1a;
+  }
+  .reward-preview .rp-thumb img{width:100%; height:100%; object-fit:cover; display:block;}
+  .reward-preview .rp-txt{min-width:0;}
+  .reward-preview .rp-lead{font-weight:800; color:var(--torch-hot); font-size:.92rem;}
+  .reward-preview .rp-name{font-size:.85rem; color:var(--text);}
+
+  /* question */
+  .qmeta{display:flex; justify-content:space-between; align-items:center; gap:8px; margin:2px 0 6px;}
+  .badge{
+    display:inline-block; background:var(--stone-lo); border:2px solid #15120d;
+    box-shadow:inset 0 0 0 1px var(--line);
+    border-radius:5px; padding:3px 10px; font-size:.78rem; color:var(--muted); font-weight:700;
+  }
+  .badge.power{color:var(--torch-hot); border-color:#7a3a10; box-shadow:inset 0 0 0 1px var(--torch), 0 0 8px rgba(255,140,42,.3);}
+  .stem{font-size:.92rem; color:var(--muted); margin:2px 0 6px;}
+  .target-line{margin:0 0 8px; font-size:.95rem; color:var(--muted);}
+  .target-line b{
+    color:#fff; background:rgba(111,212,255,.22); border:1px solid var(--aura);
+    box-shadow:0 0 8px rgba(111,212,255,.3);
+    padding:2px 9px; border-radius:6px; font-size:1.05rem; font-weight:800;
+  }
+  .context{
+    font-size:1.2rem; font-weight:600; line-height:1.55;
+    background:linear-gradient(180deg, var(--surface2), var(--stone-lo));
+    border:2px solid #15120d; box-shadow:inset 0 0 0 1px var(--line); border-radius:6px;
+    padding:14px; margin:0 0 12px;
+  }
+  .context mark{
+    background:rgba(111,212,255,.24); color:#fff; padding:1px 5px;
+    border-radius:5px; font-weight:800; text-decoration:underline; text-underline-offset:3px;
+    text-decoration-color:var(--aura);
+  }
+  .opt{position:relative; padding-left:46px;}
+  .opt .num{
+    position:absolute; left:12px; top:50%; transform:translateY(-50%);
+    width:26px; height:26px; border-radius:5px; background:var(--stone-lo);
+    border:2px solid #15120d; box-shadow:inset 0 0 0 1px var(--line);
+    display:flex; align-items:center; justify-content:center;
+    font-size:.9rem; font-weight:800; color:var(--muted); font-family:var(--pixel);
+  }
+  .opt.correct{border-color:var(--ok); background:linear-gradient(180deg, rgba(126,201,106,.2), var(--stone-lo)); box-shadow:inset 0 0 0 1px var(--ok), 0 0 12px rgba(126,201,106,.3);}
+  .opt.correct .num{background:var(--ok); color:#0f2a08; border-color:var(--ok); box-shadow:none;}
+  .opt.wrong{border-color:var(--no); background:linear-gradient(180deg, rgba(255,122,58,.2), var(--stone-lo)); box-shadow:inset 0 0 0 1px var(--no);}
+  .opt.wrong .num{background:var(--no); color:#3a1405; border-color:var(--no); box-shadow:none;}
+  .opt:disabled{cursor:default; opacity:1;}
+
+  /* feedback line */
+  .fb{display:flex; align-items:flex-start; gap:10px; margin:10px 0 2px; font-size:1rem; font-weight:600;}
+  .fb .ic{
+    flex:0 0 30px; width:30px; height:30px; border-radius:50%; display:flex;
+    align-items:center; justify-content:center; font-size:1.1rem; font-weight:900; color:#fff;
+  }
+  .fb.good .ic{background:var(--ok); color:#0f2a08; box-shadow:0 0 10px rgba(126,201,106,.4);}
+  .fb.bad .ic{background:var(--no); color:#fff; box-shadow:0 0 10px rgba(255,122,58,.4);}
+  .fb .txt{padding-top:3px;}
+  .fb .answer-meaning{display:block; color:var(--text); font-weight:700; margin-top:3px;}
+
+  /* recap / lists */
+  .recap-item{
+    display:flex; gap:10px; padding:10px 12px; border:2px solid #15120d;
+    box-shadow:inset 0 0 0 1px var(--line);
+    border-radius:6px; background:linear-gradient(180deg, var(--surface2), var(--stone-lo)); margin:8px 0;
+  }
+  .recap-item .w{font-weight:800; color:var(--aura); flex:0 0 auto;}
+  .recap-item .m{color:var(--text); font-size:.95rem;}
+  .recap-item .arrow{color:var(--muted);}
+
+  .tier-list{margin:10px 0 0;}
+  .tier-row{
+    display:flex; align-items:center; gap:10px; padding:10px 12px; margin:6px 0;
+    border:2px solid #15120d; box-shadow:inset 0 0 0 1px var(--line), 0 3px 0 #100d09;
+    border-radius:6px; background:linear-gradient(180deg, var(--surface2), var(--stone-lo));
+  }
+  .tier-row.cleared{border-color:var(--ok); box-shadow:inset 0 0 0 1px var(--ok), 0 3px 0 #100d09, 0 0 12px rgba(126,201,106,.25);}
+  .tier-row.locked{opacity:.5; filter:grayscale(.4);}
+  .tier-row .tn{font-weight:800;}
+  .tier-row .ts{margin-left:auto; font-size:.82rem; color:var(--muted);}
+  .tier-row.cleared .ts{color:var(--ok);}
+  /* mini boss thumb in the tier map */
+  .tier-row .tthumb{
+    flex:0 0 40px; width:40px; height:40px; border-radius:8px; overflow:hidden;
+    border:2px solid #15120d; box-shadow:inset 0 0 0 1px var(--line); background:#0b0f1a;
+  }
+  .tier-row .tthumb img{width:100%; height:100%; object-fit:cover; display:block;}
+  .tier-row.locked .tthumb{filter:grayscale(1) brightness(.5);}
+
+  .row-2{display:flex; gap:8px;}
+  .row-2 .btn{flex:1;}
+
+  .toast{
+    text-align:center; font-weight:700; padding:10px; border-radius:6px;
+    margin:8px 0; border:2px solid #15120d; box-shadow:inset 0 0 0 1px var(--line);
+  }
+  .toast.warn{background:rgba(255,192,77,.12); border-color:var(--warn); color:var(--warn);}
+
+  /* ===== card reveal (on defeat) ===== */
+  .reveal-card{
+    text-align:center; border:2px solid #15120d;
+    box-shadow:inset 0 0 0 1px var(--line), 0 4px 0 #100d09;
+    border-radius:8px; padding:16px; margin:12px 0;
+    background:linear-gradient(180deg, rgba(124,92,255,.16), var(--stone-lo));
+  }
+  .reveal-card .rv-lead{font-weight:900; font-size:1.15rem; color:var(--torch-hot); margin:0 0 2px; font-family:var(--pixel); text-shadow:0 2px 0 #000;}
+  .reveal-card .rv-host{display:flex; justify-content:center; margin:12px auto 4px; max-width:200px;}
+  .reveal-card .rv-special{
+    display:inline-block; margin-top:10px; font-weight:900; color:#2a1405;
+    background:linear-gradient(180deg,#ffd25a,#ff8c2a); border:2px solid #7a3a10;
+    border-radius:999px; padding:5px 14px; box-shadow:0 0 16px rgba(255,140,42,.5);
+    animation:specialPulse 1.4s ease-in-out infinite;
+  }
+  @keyframes specialPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+  .reveal-card .rv-added{color:var(--ok); font-weight:800; margin-top:8px;}
+  /* sparkle ring around the freshly revealed card */
+  .rv-host{position:relative;}
+  .rv-host::before, .rv-host::after{
+    content:""; position:absolute; inset:-10px; border-radius:18px; pointer-events:none;
+    background:radial-gradient(circle at 20% 18%, rgba(255,255,255,.9) 0 2px, transparent 3px),
+              radial-gradient(circle at 82% 30%, rgba(255,210,90,.9) 0 2px, transparent 3px),
+              radial-gradient(circle at 30% 86%, rgba(111,212,255,.9) 0 2px, transparent 3px),
+              radial-gradient(circle at 76% 80%, rgba(169,139,255,.9) 0 2px, transparent 3px);
+    animation:sparkle 1.8s ease-in-out infinite;
+  }
+  .rv-host::after{animation-delay:.9s; transform:rotate(45deg);}
+  @keyframes sparkle{0%,100%{opacity:.2; transform:scale(.9)}50%{opacity:1; transform:scale(1.05)}}
+
+  footer{margin-top:18px; text-align:center;}
+  .album-link{
+    display:inline-block; margin-top:8px; color:var(--aura);
+    font-weight:700; text-decoration:none; border-bottom:1px dashed var(--aura);
+  }
+  .album-link:hover{color:#fff;}
+
+  /* ===== Pokemon-style battlefield: bigger boss top-right + my hero back-view bottom-left ===== */
+  .arena{ position:relative; height:208px; margin:2px 0 8px; z-index:2; }
+  /* boss is now absolutely placed top-right and a bit BIGGER (overrides flow .boss-fig) */
+  .arena .boss-fig{ position:absolute; top:-2px; right:4px; left:auto; width:170px; height:170px; margin:0; }
+  /* my hero (single back-view sprite); the "attack" is shown via lunge + energy bolt, not a sprite swap */
+  .arena .player-fig{ position:absolute; left:0; bottom:0; width:110px; height:110px; z-index:3;
+    animation:heroIdle 3s ease-in-out infinite; }
+  .player-fig .player-img{ width:100%; height:100%; object-fit:contain; display:block;
+    image-rendering:auto; border-radius:12px; filter:drop-shadow(0 5px 10px rgba(0,0,0,.55)); }
+  @keyframes heroIdle{ 0%,100%{transform:translateY(0);} 50%{transform:translateY(-3px);} }
+  /* battle platforms (oval shadows under each fighter) */
+  .arena .plat{ position:absolute; pointer-events:none; z-index:1; border-radius:50%;
+    background:radial-gradient(ellipse at 50% 45%, rgba(0,0,0,.6) 0%, rgba(0,0,0,.32) 48%, transparent 72%);
+    box-shadow:0 0 18px 4px rgba(0,0,0,.35); }
+  .arena .player-plat{ box-shadow:0 0 16px 3px var(--skill-c, rgba(0,0,0,.35)); opacity:.85; }   /* 내 캐릭터 발밑 원소색 글로우 */
+  .arena .boss-plat{ width:150px; height:32px; top:150px; right:14px; }
+  .arena .player-plat{ width:104px; height:24px; left:3px; bottom:-1px; }
+  /* hero lunges toward the boss (up-right) on a correct answer */
+  .player-fig.attack{ animation:heroLunge .42s ease; }
+  @keyframes heroLunge{ 0%{transform:translate(0,0) scale(1);} 35%{transform:translate(12px,-9px) scale(1.07);} 100%{transform:translate(0,0) scale(1);} }
+  /* energy bolt flying from hero (bottom-left) to boss (top-right) */
+  .attack-bolt{ position:absolute; left:80px; bottom:62px; width:20px; height:20px; z-index:4;
+    border-radius:50%; opacity:0; pointer-events:none;
+    background:radial-gradient(circle, #fff 0%, var(--torch-hot) 35%, var(--torch) 66%, transparent 80%);
+    box-shadow:0 0 14px 5px rgba(255,170,60,.7); }
+  .attack-bolt.go{ animation:boltFly .26s ease-in forwards; }
+  @keyframes boltFly{ 0%{opacity:0; transform:translate(0,0) scale(.5);} 14%{opacity:1;}
+    100%{opacity:0; transform:translate(120px,-98px) scale(1.15);} }
+  /* combo meter floats at the top of the battlefield */
+  .arena .combo-meter{ position:absolute; top:0; left:0; right:0; z-index:5; text-align:center;
+    font-family:var(--pixel); font-size:.92rem; font-weight:800; letter-spacing:.5px;
+    color:var(--torch-hot); text-shadow:0 1px 0 #000, 0 0 10px rgba(255,170,60,.65);
+    opacity:0; pointer-events:none; }
+  .arena .combo-meter.show{ opacity:1; }
+  .arena .combo-meter.bump{ animation:comboBump .34s ease; }
+  @keyframes comboBump{ 0%{transform:scale(1);} 45%{transform:scale(1.35);} 100%{transform:scale(1);} }
+  .arena .combo-meter.broke{ color:var(--muted); text-shadow:0 1px 0 #000; animation:comboBreak .4s ease; }
+  @keyframes comboBreak{ 0%{transform:translateX(0);} 25%{transform:translateX(-5px);} 75%{transform:translateX(5px);} 100%{transform:translateX(0);} }
+  /* bonus line inside the damage float */
+  .float .bonus{ display:block; font-size:.58em; margin-top:2px; color:var(--torch-hot); text-shadow:0 1px 0 #000; }
+  @media (max-width:380px){
+    .arena{ height:182px; }
+    .arena .boss-fig{ width:140px; height:140px; }
+    .arena .player-fig{ width:94px; height:94px; }
+    .arena .boss-plat{ width:124px; top:126px; right:10px; }
+    .attack-bolt{ left:70px; bottom:54px; }
+  }
+
+  /* ===== pre-battle intro (reward shown before the fight) ===== */
+  #screen-prebattle .pb-card{text-align:center;background:linear-gradient(180deg,var(--stone-hi,#1a2233),#141b29);
+    border:2px solid var(--line);border-radius:18px;padding:20px 16px;margin-top:8px;box-shadow:0 8px 24px rgba(0,0,0,.45);}
+  .pb-portrait{width:164px;height:164px;margin:0 auto 10px;border-radius:16px;overflow:hidden;border:3px solid var(--warn);box-shadow:0 0 20px rgba(255,200,90,.35);}
+  .pb-portrait img{width:100%;height:100%;object-fit:cover;image-rendering:auto;}
+  .pb-tier{display:inline-block;font-family:var(--pixel);font-weight:800;font-size:.8rem;color:#0b1020;background:var(--warn);border-radius:999px;padding:3px 12px;}
+  #screen-prebattle .reward-preview{margin:0;text-align:left;}
+
+  /* ===== my command box (선지를 '내 차례 기술 메뉴'처럼) ===== */
+  #qCard .my-turn{display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:8px 10px;border-radius:12px;
+    background:linear-gradient(180deg,rgba(26,34,51,.92),rgba(13,18,30,.92));border:1.5px solid var(--line);
+    border-left:4px solid var(--skill-c,var(--brand));}
+  .my-turn .mt-portrait{width:40px;height:40px;flex:none;border-radius:8px;object-fit:contain;background:#0b0f1a;border:2px solid var(--skill-c,var(--brand));}
+  .my-turn .mt-text{min-width:0;}
+  .my-turn .mt-who{font-weight:800;font-size:.86rem;line-height:1.1;}
+  .my-turn .mt-cue{font-size:.78rem;color:var(--skill-c,var(--brand));font-weight:700;margin-top:2px;}
+  #qCard #qOptions .opt{border-left:3px solid transparent;transition:border-color .12s ease,transform .08s ease;}
+  #qCard #qOptions .opt:not(:disabled):hover{border-left-color:var(--skill-c,var(--brand));}
+  #qCard #qOptions .opt:not(:disabled):active{transform:scale(.99);}
+
+  /* ===== character select ===== */
+  .char-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:0 0 14px;}
+  .char-tile{position:relative;background:var(--stone-hi,#232d42);border:2px solid var(--line);border-radius:16px;overflow:hidden;cursor:pointer;padding:0;text-align:center;font:inherit;color:inherit;}
+  .char-tile .ci{width:100%;aspect-ratio:1/1;object-fit:contain;background:#0b0f1a;display:block;}
+  .char-tile .cn{padding:8px 6px 2px;font-weight:800;font-size:.95rem;}
+  .char-tile .ce{padding:0 6px 9px;font-size:.78rem;font-weight:700;}
+  .char-tile.sel{border-color:var(--cc,#5b8cff);box-shadow:0 0 0 2px var(--cc,#5b8cff),0 8px 20px rgba(0,0,0,.45);transform:translateY(-2px);}
+  .char-tile.sel::after{content:"✓";position:absolute;top:6px;right:8px;background:var(--cc,#5b8cff);color:#0b1020;font-weight:800;border-radius:999px;width:24px;height:24px;line-height:24px;}
+  .char-current{display:flex;align-items:center;gap:12px;}
+  .char-current #charCurrentImg{width:54px;height:54px;border-radius:12px;object-fit:contain;background:#0b0f1a;flex:none;}
+  .char-current .cc-info{flex:1;min-width:0;}
+  .char-current #charCurrentName{font-weight:800;}
+  /* ===== skill name banner ===== */
+  .skill-banner{position:absolute;top:26px;left:0;right:0;z-index:6;text-align:center;pointer-events:none;
+    font-family:var(--pixel);font-weight:800;font-size:1.15rem;letter-spacing:.5px;opacity:0;
+    color:#fff;text-shadow:0 2px 0 #000,0 0 14px var(--skill-c,#ffd27a);}
+  .skill-banner.show{animation:skillPop .85s ease;}
+  @keyframes skillPop{0%{opacity:0;transform:translateY(8px) scale(.8)}20%{opacity:1;transform:translateY(0) scale(1.1)}70%{opacity:1;transform:scale(1)}100%{opacity:0;transform:translateY(-10px) scale(1)}}
+  .skill-banner.t4{font-size:1.45rem;color:var(--skill-c,#ffd27a);text-shadow:0 2px 0 #000,0 0 24px var(--skill-c);}
+  /* ultimate screen flash (T4) */
+  .ult-flash{position:absolute;inset:0;z-index:7;pointer-events:none;opacity:0;border-radius:8px;
+    background:radial-gradient(circle at 68% 32%,var(--skill-c,#fff),transparent 62%);}
+  .stage.ult .ult-flash{animation:ultFlash .55s ease;}
+  @keyframes ultFlash{0%{opacity:0}28%{opacity:.7}100%{opacity:0}}
+  /* ===== boss message box (canonical Pokemon: full-width BELOW the scene; portrait+name = who speaks) ===== */
+  .boss-talk{box-sizing:border-box;position:relative;margin:6px 0 2px;border-radius:14px;max-height:0;overflow:hidden;opacity:0;padding:0 14px;
+    border:2px solid transparent;background:transparent;
+    transition:max-height .2s ease,opacity .15s ease,padding .2s ease;}
+  .boss-talk.show{max-height:160px;opacity:1;padding:11px 14px;display:flex;gap:12px;align-items:center;
+    background:linear-gradient(180deg,rgba(28,36,54,.97),rgba(13,18,30,.97));border-color:var(--warn);
+    box-shadow:0 4px 14px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06);}
+  .boss-talk .talk-portrait{width:50px;height:50px;flex:none;border-radius:10px;object-fit:cover;border:2px solid var(--warn);box-shadow:0 0 10px rgba(255,200,90,.3);image-rendering:auto;}
+  .boss-talk .talk-body{flex:1;min-width:0;}
+  .boss-talk .who{font-size:.78rem;font-weight:800;color:var(--warn);margin-bottom:2px;}
+  .boss-talk .who .crown{color:var(--warn);}
+  .boss-talk .line{font-size:.98rem;line-height:1.4;min-height:1.4em;}
+  .boss-talk .talk-caret{position:absolute;right:12px;bottom:8px;color:var(--warn);font-size:.9rem;animation:caretBlink 1s steps(1) infinite;}
+  @keyframes caretBlink{0%,50%{opacity:1}51%,100%{opacity:0}}
+  /* ===== speed chance bar ===== */
+  .chance{margin:0 0 8px;opacity:0;max-height:0;overflow:hidden;transition:opacity .2s,max-height .2s;}
+  .chance.show{opacity:1;max-height:50px;}
+  .chance-label{font-size:.8rem;font-weight:700;color:var(--torch-hot,#ffd27a);}
+  .chance-track{height:8px;border-radius:999px;background:#0b0f1a;border:1px solid var(--line);overflow:hidden;margin-top:4px;}
+  .chance-fill{height:100%;width:100%;background:linear-gradient(90deg,var(--ok,#3ecf8e),var(--torch,#ffcc66));border-radius:999px;transform-origin:left;}
+  .chance-fill.run{animation:chanceDrain var(--chance-ms,2500ms) linear forwards;}
+  @keyframes chanceDrain{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+  /* bolt tiers — bigger/brighter, colored by skill element */
+  .attack-bolt{background:radial-gradient(circle,#fff 0%,var(--skill-c,var(--torch-hot)) 38%,transparent 80%) !important;
+    box-shadow:0 0 16px 6px var(--skill-c,rgba(255,170,60,.7)) !important;}
+  .attack-bolt.t2{width:26px;height:26px;}
+  .attack-bolt.t3{width:34px;height:34px;}
+  .attack-bolt.t4{width:46px;height:46px;}
+  /* slash arc across the boss (강타/필살기) */
+  .slash{position:absolute;top:30px;right:18px;width:120px;height:120px;z-index:5;opacity:0;pointer-events:none;
+    border-top:5px solid var(--skill-c,#ffd27a);border-right:5px solid var(--skill-c,#ffd27a);
+    border-radius:50%;transform:rotate(-40deg) scale(.4);filter:drop-shadow(0 0 8px var(--skill-c,#ffd27a));}
+  .slash.go{animation:slashFly .32s ease-out;}
+  .slash.t4{width:150px;height:150px;border-width:7px;}
+  @keyframes slashFly{0%{opacity:0;transform:rotate(-95deg) scale(.4)}30%{opacity:1}100%{opacity:0;transform:rotate(25deg) scale(1.1)}}
+  /* bigger impact spark for 강타+ */
+  .boss-fig.bigspark .spark{width:140px;height:140px;}
+  .boss-fig.bigspark.hit .spark{animation:hitSpark .5s ease-out;}
+
+  /* ===== Pokemon-style info boxes: enemy(top-left) / me(bottom-right) ===== */
+  .arena{height:252px;}
+  .arena .info{position:absolute;z-index:5;border-radius:12px;padding:7px 11px 8px;max-width:64%;
+    background:linear-gradient(180deg,rgba(26,34,51,.94),rgba(11,15,26,.92));
+    border:1.5px solid var(--line);box-shadow:0 4px 12px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06);}
+  .arena .info.enemy{top:5px;left:5px;border-top:2px solid var(--warn);}
+  /* my info hugs my character (bottom-left, right beside the sprite) → clearly MY remaining health */
+  .arena .info.player{left:100px;bottom:6px;right:auto;text-align:left;border-top:2px solid var(--skill-c,var(--brand));max-width:48%;}
+  .arena .info.player .info-name{display:flex;align-items:center;gap:6px;justify-content:flex-start;}
+  .info .info-name{font-weight:800;font-size:.84rem;line-height:1.2;text-shadow:0 1px 0 #000;}
+  .info .info-name .crown{color:var(--warn);}
+  .info .info-hp{display:flex;align-items:center;gap:7px;margin-top:6px;}
+  .info .info-hp .hp-track{flex:1;min-width:84px;height:11px;margin:0;border-radius:6px;}
+  .info .info-hpnum{font-size:.7rem;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .info.player .lives{margin-top:5px;font-size:1.05rem;letter-spacing:2px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6));}
+  .info.player .lives .gone{opacity:.25;filter:grayscale(1);}
+  /* player takes the hit on a wrong answer (recoil + red flash) */
+  .player-fig.hurt{animation:playerHurt .5s ease;}
+  @keyframes playerHurt{0%{transform:translate(0,0)}30%{transform:translate(-10px,4px)}100%{transform:translate(0,0)}}
+  .player-fig.hurt .player-img{filter:brightness(1.2) sepia(.5) hue-rotate(-30deg) saturate(2) drop-shadow(0 0 12px rgba(255,50,30,.8)) !important;}
+  /* during the battle moment, the question dims so attention goes UP to the scene */
+  #qCard.battling{opacity:.4;transition:opacity .25s ease;pointer-events:none;}
+  /* big elemental skill effect bursting on the boss (착탄) */
+  .skill-fx{position:absolute;top:24px;right:4px;width:150px;height:150px;z-index:6;opacity:0;pointer-events:none;
+    background-size:contain;background-repeat:no-repeat;background-position:center;
+    filter:drop-shadow(0 0 14px var(--skill-c,#ffd27a));}
+  .skill-fx.go{animation:skillFxBurst .55s ease-out;}
+  .skill-fx.t1{width:96px;height:96px;top:46px;}                       /* 일격 = 작게 */
+  .skill-fx.t4{width:320px;height:320px;top:-34px;right:-46px;z-index:7;}/* 필살기 = 화면 가득(전용 그림) */
+  .skill-fx.t4.go{animation:skillFxUlt .85s ease-out;}
+  @keyframes skillFxBurst{0%{opacity:0;transform:scale(.4) rotate(-8deg)}25%{opacity:1;transform:scale(1.05)}70%{opacity:.95}100%{opacity:0;transform:scale(1.18)}}
+  @keyframes skillFxUlt{0%{opacity:0;transform:scale(.5) rotate(-6deg)}20%{opacity:1;transform:scale(1.06)}75%{opacity:1;transform:scale(1.02)}100%{opacity:0;transform:scale(1.25)}}
+
+  /* ===== transparent battle sprites on per-boss background (Pokemon scene) ===== */
+  .arena .boss-fig .boss-img{border-radius:0;}            /* 투명 스프라이트 = 박스 없음 */
+  /* 대치 구도: 본래 바깥쪽을 보는 스프라이트만 좌우반전해 서로 마주보게(나=오른쪽, 보스=왼쪽) */
+  .player-img.flipx{transform:scaleX(-1);}
+  .boss-fig.flipx .boss-img{transform:scaleX(-1);}
+  .boss-fig.framed .boss-img{border-radius:14px;}          /* 폴백(원본 장면 이미지)일 때만 프레임 */
+  .stage.has-bg::before{opacity:.32;}                      /* 보스 배경 있으면 돌 이음새 약하게 */
+  .stage.has-bg .arena-floor{opacity:.5;}
+  .arena .boss-fig{width:186px;height:186px;top:-8px;}     /* 배경 위에서 존재감 ↑ */
+  .arena .boss-plat{width:162px;top:162px;}
+  /* 내 캐릭터도 체력(하트)에 따라 변화: 1=지침, 2=위태(붉게·흔들림) */
+  .player-fig[data-hurt="1"] .player-img{filter:brightness(.9) saturate(.85) drop-shadow(0 5px 10px rgba(0,0,0,.55));}
+  .player-fig[data-hurt="2"] .player-img{filter:brightness(.8) saturate(.7) drop-shadow(0 0 12px rgba(255,60,40,.6)) drop-shadow(0 5px 10px rgba(0,0,0,.55));}
+  .player-fig[data-hurt="2"]{animation:heroIdle 3s ease-in-out infinite, hurtShiver .9s steps(3) infinite;}
+  @media (max-width:380px){ .arena .boss-fig{width:150px;height:150px;} .arena .boss-plat{width:130px;top:130px;} }
+
+  /* respect reduced motion — disable ambient + reaction animations, keep states readable */
+  @media (prefers-reduced-motion: reduce){
+    .torch, .boss-fig, .boss-fig::before, .boss-fig .boss-img,
+    .boss-fig.hit, .boss-fig.lunge, .boss-fig.hit .spark, .boss-fig[data-dmg="3"],
+    .boss-fig.defeated .boss-img, .boss-fig.defeated .cracks, .shards.go i,
+    .arena .player-fig, .player-fig.attack, .attack-bolt.go,
+    .arena .combo-meter.bump, .arena .combo-meter.broke,
+    .skill-banner.show, .chance-fill.run, .stage.ult .ult-flash, .char-tile.sel,
+    .slash.go, .skill-fx.go, .player-fig.hurt, .player-fig[data-hurt="2"], .hp-fill.hp-low,
+    .stage.attacking, .stage.attacking .danger-vignette, .float.show, .hp-fill,
+    .reveal-card .rv-special, .rv-host::before, .rv-host::after,
+    .vc-card.vc-holo::after, .vc-card.vc-new{
+      animation:none !important; transition:none !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== CHARACTER SELECT ===== -->
+  <section id="screen-character" class="hidden">
+    <h1>캐릭터를 골라요 <span aria-hidden="true">🧝</span></h1>
+    <p class="sub">함께 보스와 싸울 <b>내 캐릭터</b>를 골라요. 캐릭터마다 <b>기술 색</b>이 달라요. 고른 캐릭터는 <b>내 카드</b>로도 남아요. 나중에 바꿀 수 있어요.</p>
+    <div class="char-grid" id="charGrid"></div>
+    <button class="btn primary block" id="charConfirm" disabled style="margin-top:6px;">이 캐릭터로 시작 ▶</button>
+  </section>
+
+  <!-- ===== START / GRADE SELECT ===== -->
+  <section id="screen-start">
+    <h1>보스전 <span aria-hidden="true">⚔️</span></h1>
+    <p class="sub">가장 <b>어려운 낱말</b>로 뭉친 보스를 쓰러뜨려요. 맞히면 보스가 다치고, 틀리면 보스가 반격해 하트가 줄어요. 보스를 이기면 <b>보스 카드</b>를 얻어요!</p>
+
+    <div class="card char-current" id="charCurrent">
+      <img id="charCurrentImg" alt="">
+      <div class="cc-info">
+        <div class="muted small">내 캐릭터</div>
+        <div id="charCurrentName"></div>
+      </div>
+      <button class="btn small" id="charChange">바꾸기</button>
+    </div>
+
+    <div class="card">
+      <p style="font-weight:700; margin:0 0 8px;">학년을 골라요</p>
+      <div class="grade-row" id="gradeRow" role="group" aria-label="학년 선택">
+        <button class="btn" data-grade="3">3학년</button>
+        <button class="btn" data-grade="4">4학년</button>
+        <button class="btn" data-grade="5">5학년</button>
+        <button class="btn" data-grade="6">6학년</button>
+      </div>
+      <p class="muted small" id="bestLine" style="margin:8px 2px 0;"></p>
+    </div>
+
+    <div class="card">
+      <p class="muted small" style="margin:0;">
+        보스는 모두 <b>3단계</b>예요. 1단계를 깨면 더 센 2단계가 열려요.
+        하트는 <b>3개</b>로 시작하고, 더 어려운 낱말을 맞힐수록 보스에게 더 큰 피해를 줘요.
+        <b>⚡빠르게</b> 맞히거나 <b>🔥연속</b>으로 맞히면 <b>더 화려한 기술</b>이 나가요!
+        잘 싸울수록 <b>더 특별한 카드</b>를 얻어요.
+      </p>
+      <p class="center" style="margin:10px 0 0;"><a class="album-link" href="../../collection.html">🃏 내 카드 보기</a></p>
+    </div>
+  </section>
+
+  <!-- ===== TIER MAP ===== -->
+  <section id="screen-map" class="hidden">
+    <div class="hud">
+      <h1 style="margin:0; font-size:1.3rem;" id="mapGradeTitle">3학년 보스</h1>
+      <button class="btn ghost" id="mapBack" style="width:auto; min-height:40px; margin:0; padding:8px 14px;">학년 바꾸기</button>
+    </div>
+    <p class="sub" id="mapDesc">아래에서 도전할 보스를 골라요. 위로 갈수록 더 어려워요.</p>
+    <div class="tier-list" id="tierList"></div>
+    <p class="center" style="margin:14px 0 0;"><a class="album-link" href="../../collection.html">🃏 내 카드 보기</a></p>
+  </section>
+
+  <!-- ===== PRE-BATTLE INTRO (shows the reward BEFORE the fight) ===== -->
+  <section id="screen-prebattle" class="hidden">
+    <div class="pb-card">
+      <div class="pb-portrait"><img id="pbImg" alt=""></div>
+      <div class="pb-tier" id="pbTier">1단계</div>
+      <h1 id="pbTitle" style="margin:.1em 0 .1em;">보스</h1>
+      <p class="muted small" id="pbDesc" style="margin:0 0 12px;"></p>
+      <div class="reward-preview" id="pbReward">
+        <div class="rp-thumb"><img id="pbCardImg" alt="" src=""></div>
+        <div class="rp-txt">
+          <div class="rp-lead">이기면 이 카드를 얻어요!</div>
+          <div class="rp-name" id="pbCardName">보스 카드</div>
+        </div>
+      </div>
+      <button class="btn primary block" id="pbStart" style="margin-top:14px;">도전하기 ⚔️</button>
+      <button class="btn ghost block" id="pbBack" style="margin-top:8px;">보스 목록으로</button>
+    </div>
+  </section>
+
+  <!-- ===== BATTLE ===== -->
+  <section id="screen-battle" class="hidden">
+    <div class="hud">
+      <span class="tier-chip" id="tierChip">1단계</span>
+    </div>
+
+    <!-- Pokemon-style battle scene: enemy info top-left, my info bottom-right -->
+    <div class="stage" id="stage">
+      <span class="arena-pillar left" aria-hidden="true"></span>
+      <span class="arena-pillar right" aria-hidden="true"></span>
+      <span class="torch left" aria-hidden="true"></span>
+      <span class="torch right" aria-hidden="true"></span>
+      <span class="arena-floor" aria-hidden="true"></span>
+      <span class="danger-vignette" aria-hidden="true"></span>
+      <span class="ult-flash" aria-hidden="true"></span>
+      <div class="arena" id="arena">
+        <!-- enemy info box (top-left) -->
+        <div class="info enemy" id="enemyInfo">
+          <div class="info-name" id="bossName"><span class="crown" aria-hidden="true">👑</span> 보스</div>
+          <div class="info-hp"><div class="hp-track"><div class="hp-fill" id="hpFill"></div></div><span class="info-hpnum" id="hpNum">66 / 66</span></div>
+        </div>
+        <span class="combo-meter" id="comboMeter" aria-hidden="true"></span>
+        <span class="skill-banner" id="skillBanner" aria-hidden="true"></span>
+        <span class="plat boss-plat" aria-hidden="true"></span>
+        <div class="boss-fig" id="bossFig"></div>
+        <span class="attack-bolt" id="attackBolt" aria-hidden="true"></span>
+        <span class="slash" id="slashFx" aria-hidden="true"></span>
+        <span class="skill-fx" id="skillFx" aria-hidden="true"></span>
+        <span class="plat player-plat" aria-hidden="true"></span>
+        <div class="player-fig" id="playerFig"><img class="player-img" id="playerImg" src="../../assets/characters/ember-mage.png" alt="나의 캐릭터"></div>
+        <!-- my info (bottom-right, diagonal opposite of my sprite — canonical Pokemon) -->
+        <div class="info player" id="playerInfo">
+          <div class="info-name" id="playerInfoName">나</div>
+          <div class="lives" id="lives" aria-label="남은 하트"></div>
+        </div>
+        <div class="float" id="floatTxt" aria-hidden="true"></div>
+      </div>
+    </div>
+    <!-- boss message box (Pokemon-style: full-width below the scene; portrait+name shows who speaks) -->
+    <div class="boss-talk" id="bossTalk" aria-hidden="true"></div>
+
+    <div class="card" id="qCard">
+      <!-- my command box: framed as the player's turn / choosing a move -->
+      <div class="my-turn">
+        <img class="mt-portrait" id="mtPortrait" alt="">
+        <div class="mt-text"><div class="mt-who" id="mtWho">나</div><div class="mt-cue">내 차례! 뜻을 골라 기술을 써요</div></div>
+      </div>
+      <div class="qmeta">
+        <span class="badge" id="qProgress">낱말 1</span>
+        <span class="badge power" id="qPower">위력 ★</span>
+      </div>
+      <div class="chance" id="chanceWrap" aria-hidden="true">
+        <span class="chance-label">⚡ 빠르게 맞히면 강한 기술!</span>
+        <div class="chance-track"><div class="chance-fill" id="chanceFill"></div></div>
+      </div>
+      <p class="stem" id="qStem">밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.</p>
+      <p class="target-line" id="qTarget"></p>
+      <p class="context" id="qContext"></p>
+      <div id="qOptions"></div>
+      <div class="fb hidden" id="feedback"></div>
+      <button class="btn primary hidden" id="nextBtn">다음 ▶</button>
+    </div>
+
+    <button class="btn ghost" id="battleBack" style="margin-top:2px;">그만두고 보스 목록으로</button>
+  </section>
+
+  <!-- ===== RESULT (WIN / LOSE) ===== -->
+  <section id="screen-result" class="hidden">
+    <div class="card center">
+      <div id="resultEmoji" style="font-size:3rem; line-height:1;" aria-hidden="true">🏆</div>
+      <h1 id="resultTitle" style="margin:.2em 0;">승리!</h1>
+      <p class="sub" id="resultMsg" style="margin:0 auto;"></p>
+    </div>
+
+    <!-- card reveal (win only) -->
+    <div class="reveal-card hidden" id="revealCard">
+      <p class="rv-lead">🃏 보스 카드 획득!</p>
+      <div class="rv-host" id="revealHost"></div>
+      <div id="revealSpecial"></div>
+      <div class="rv-added" id="revealAdded">컬렉션에 추가!</div>
+      <p style="margin:10px 0 0;"><a class="album-link" href="../../collection.html">🃏 내 카드 보기</a></p>
+    </div>
+
+    <div class="card" id="recapCard">
+      <p style="font-weight:800; margin:0 0 2px;">이 보스의 어려운 낱말들</p>
+      <p class="muted small" style="margin:0 0 6px;" id="recapHint">직접 풀어낸 낱말이에요. 뜻을 한 번 더 익혀 둬요.</p>
+      <div id="recapList"></div>
+    </div>
+
+    <div class="row-2">
+      <button class="btn" id="resRetry">다시 도전</button>
+      <button class="btn primary" id="resNext">보스 목록 ▶</button>
+    </div>
+  </section>
+
+  <footer>
+    <p class="muted small">밑줄 친 낱말의 뜻을 고르는 어휘 보스전 · 키보드 1~5로도 풀 수 있어요</p>
+  </footer>
+</div>
+
+<script>
+"use strict";
+(function(){
+  /* ---------- data guard ---------- */
+  var ITEMS = (typeof window !== "undefined" && Array.isArray(window.VOCAB_ITEMS)) ? window.VOCAB_ITEMS : null;
+  if (!ITEMS) {
+    document.querySelector(".wrap").innerHTML =
+      '<div class="card"><h1>데이터를 불러오지 못했어요</h1>' +
+      '<p class="muted">이 파일은 ../../data/items.js (window.VOCAB_ITEMS)가 필요해요. 폴더 구조를 확인해 주세요.</p></div>';
+    return;
+  }
+  var CARDS = (typeof window !== "undefined" && window.VocabCards) ? window.VocabCards : null;
+
+  /* ---------- config ---------- */
+  var USE_TYPES = {"가":true, "나":true, "라":true};
+  var TIERS_PER_GRADE = 3;          // 보스 단계 수
+  var WORDS_PER_BOSS = 8;           // 보스 한 마리 = 어려운 낱말 N개(한 판 6~8문제쯤)
+  var START_LIVES = 3;              // 시작 하트
+  var STORE_KEY = "bossbattle.bestTier.v1";  // 학년별 최고 클리어 단계
+  var BEST_SCORE_KEY = "bossbattle.bestScore.v1"; // 보스별 개인 최고 specialness 점수
+
+  /* 6종 보스 카드 정의 (카탈로그와 동일 id) — tier/encounter 순서로 순환 매핑한다.
+     인카운터 인덱스(학년 진행에 따라 0..)를 6으로 나눈 나머지로 보스를 고른다. */
+  var BOSS_DEFS = [
+    {id:"boss:1-stone-golem",     file:"assets/bosses/1-stone-golem.png",     title:"스톤 골렘", face:"#7d8a4f"},
+    {id:"boss:2-flame-beast",     file:"assets/bosses/2-flame-beast.png",     title:"불꽃 사자", face:"#ff6b3a"},
+    {id:"boss:3-frost-wraith",    file:"assets/bosses/3-frost-wraith.png",    title:"서리 망령", face:"#6fd4ff"},
+    {id:"boss:4-shadow-dragon",   file:"assets/bosses/4-shadow-dragon.png",   title:"그림자 용", face:"#9b59ff"},
+    {id:"boss:5-thunder-serpent", file:"assets/bosses/5-thunder-serpent.png", title:"번개 뱀",   face:"#ffd25a"},
+    {id:"boss:6-crystal-guardian",file:"assets/bosses/6-crystal-guardian.png",title:"수정 기사", face:"#5b8cff"}
+  ];
+  // 이미지 base 보정 (cards.js와 동일하게 ../../ 기준). cards.js 미로딩 시에도 이미지가 보이게 폴백.
+  var IMG_BASE = "../../";
+  function bossImgSrc(file){ return IMG_BASE + file; }
+  // 전투용 투명 스프라이트(배경 분리). 보상 카드는 원본 장면 이미지(assets/bosses/)를 그대로 써서 전투 모습과 다르게.
+  function bossSpriteSrc(file){ return IMG_BASE + file.replace("assets/bosses/", "assets/bosses-sprite/"); }
+  function bossSpriteHurtSrc(file){ return bossSpriteSrc(file).replace(/\.png$/, "-hurt.png"); }   // 체력 낮을 때 손상 그림
+  function bossBgSrc(file){ return IMG_BASE + file.replace("assets/bosses/", "assets/backgrounds/"); }
+  function charTiredSrc(id){ return IMG_BASE + "assets/characters/" + id + "-tired.png"; }            // 하트 적을 때 지친 그림
+
+  /* ===== 플레이어 캐릭터 (학생이 직접 고른다) ===== */
+  var CHARACTERS = [
+    { id:"ember-mage",   name:"불꽃 마법사", element:"불꽃", color:"#ff6b3a", flip:true },
+    { id:"frost-knight", name:"얼음 기사",   element:"서리", color:"#6fd4ff", flip:true },
+    { id:"gale-archer",  name:"바람 궁수",   element:"질풍", color:"#7ee08a", flip:true },
+    { id:"star-fairy",   name:"별빛 요정",   element:"별빛", color:"#c08bff" },
+    { id:"bolt-duelist", name:"천둥 검사",   element:"번개", color:"#ffd24a" },
+    { id:"leaf-druid",   name:"숲 드루이드", element:"덩굴", color:"#69c98a" },
+  ];
+  var CHAR_KEY = "vocab.boss.character.v1";
+  function charImgSrc(id){ return IMG_BASE + "assets/characters/" + id + ".png"; }
+  function getChar(){
+    var id = null; try { id = localStorage.getItem(CHAR_KEY); } catch (e) {}
+    return CHARACTERS.filter(function(c){ return c.id === id; })[0] || null;
+  }
+  function setChar(id){ try { localStorage.setItem(CHAR_KEY, id); } catch (e) {} }
+
+  /* 콤보·속도 → 스킬 등급(1~4). 학생에게 예측 가능하게: 연속/빠름이 강한 기술로. */
+  var SKILL_SUFFIX = { 1:"일격", 2:"연타", 3:"강타", 4:"필살기!" };
+  function skillTier(combo, fast, quick){
+    var sc = (combo - 1) + (fast ? 2 : (quick ? 1 : 0));
+    return sc <= 0 ? 1 : (sc <= 2 ? 2 : (sc <= 4 ? 3 : 4));
+  }
+  function skillName(tier){
+    var c = state.char; var el = c ? c.element : "어휘";
+    return el + " " + (SKILL_SUFFIX[tier] || "일격");
+  }
+  function nextSkillHint(combo){
+    // 지금 한 번 더 맞히면 나올 기술(가이드용) — 빠르게 안 맞혀도 콤보만으로 오르는 등급
+    var t = skillTier(combo + 1, false, false);
+    return skillName(t);
+  }
+
+  /* ===== 보스 대사 (포켓몬식 티키타카) ===== */
+  var BOSS_TALK = {
+    "boss:1-stone-golem":  { meet:"크큭… 돌처럼 단단한 내 어휘를 풀 수 있겠느냐?", hit:["으윽, 단단함이 깎인다…","제법이구나…"], atk:["바위처럼 굳어라!","틀렸다! 받아라!"], low:"크윽… 몸에 금이 가다니…", die:"내… 바위가… 부서진다…" },
+    "boss:2-flame-beast":  { meet:"어림없다! 이 불꽃을 끌 수 있을 것 같으냐?", hit:["크아! 불씨가 식는다!","뜨거운 맛을 봐라… 어라?"], atk:["타올라라!","화염이다, 조심해!"], low:"불길이… 약해지고 있어…", die:"내 불꽃이… 꺼져간다…" },
+    "boss:3-frost-wraith": { meet:"이 서릿발 앞에서 떨지 않을 자신 있나?", hit:["차가운 내가 녹는다…","흠, 똑똑하군."], atk:["얼어붙어라!","서리 공격이다!"], low:"얼음이… 갈라진다…", die:"스르르… 녹아… 사라진다…" },
+    "boss:4-shadow-dragon":{ meet:"어둠 속 낱말을 꿰뚫어 볼 수 있겠느냐?", hit:["그림자가 옅어진다…","제법인데?"], atk:["어둠에 삼켜져라!","그림자 강타!"], low:"빛이… 스며든다…", die:"어둠이… 걷힌다…" },
+    "boss:5-thunder-serpent":{ meet:"번개처럼 빠르게 맞힐 수 있나?", hit:["찌릿! 기운이 빠진다…","빠르군, 너!"], atk:["번쩍! 받아라!","천둥이다!"], low:"전류가… 약해진다…", die:"파지직… 사라진다…" },
+    "boss:6-crystal-guardian":{ meet:"빛나는 수정의 지혜에 도전하느냐?", hit:["수정에 금이…","훌륭한 통찰이군."], atk:["빛으로 베어주마!","수정 강타!"], low:"수정이… 흐려진다…", die:"내 빛이… 흩어진다…" },
+  };
+  function talkOf(bossId){ return BOSS_TALK[bossId] || { meet:"덤벼라!", hit:["윽!"], atk:["받아라!"], low:"흔들린다…", die:"졌다…" }; }
+
+  /* 빠른 공격 찬스 창(이 안에 맞히면 속도 보너스). 더 느긋하게 + 수준(학년)에 따라 조절:
+     낮은 학년일수록 더 여유. 3학년 4.6s ~ 6학년 3.4s. (state.fastMs에 보관해 채점에 사용) */
+  function fastWindowMs(){
+    var g = state.grade || 4;
+    return Math.max(3000, Math.round(4600 - (g - 3) * 400));  // g3=4600,g4=4200,g5=3800,g6=3400
+  }
+
+  /* ---------- 캐릭터 선택 ---------- */
+  function renderCharSelect(){
+    var grid = $("charGrid");
+    grid.innerHTML = "";
+    var cur = getChar();
+    state._charPick = cur ? cur.id : null;
+    CHARACTERS.forEach(function(c){
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "char-tile" + (state._charPick === c.id ? " sel" : "");
+      b.style.setProperty("--cc", c.color);
+      b.innerHTML =
+        '<img class="ci" src="' + charImgSrc(c.id) + '" alt="' + escapeHtml(c.name) + '" loading="lazy">' +
+        '<div class="cn">' + escapeHtml(c.name) + '</div>' +
+        '<div class="ce" style="color:' + c.color + '">' + escapeHtml(c.element) + ' 기술</div>';
+      b.addEventListener("click", function(){
+        state._charPick = c.id;
+        [].forEach.call(grid.querySelectorAll(".char-tile"), function(t){ t.classList.remove("sel"); });
+        b.classList.add("sel");
+        $("charConfirm").disabled = false;
+      });
+      grid.appendChild(b);
+    });
+    $("charConfirm").disabled = !state._charPick;
+  }
+  function confirmChar(){
+    if (!state._charPick) return;
+    setChar(state._charPick);
+    awardCharacterCard(state._charPick);
+    refreshCharCurrent();
+    show("screen-start");
+  }
+  function refreshCharCurrent(){
+    var c = getChar();
+    if (!c) return;
+    $("charCurrentImg").src = charImgSrc(c.id);
+    $("charCurrentName").textContent = c.name + " · " + c.element + " 기술";
+  }
+  function awardCharacterCard(id){
+    if (!CARDS) return;
+    var c = CHARACTERS.filter(function(x){ return x.id === id; })[0];
+    if (!c) return;
+    try {
+      CARDS.award({
+        id: "char:" + c.id, game: "my-character", gameLabel: "내 캐릭터", kind: "character",
+        title: c.name, image: "assets/characters/" + c.id + ".png", rarity: "rare",
+        meta: { element: c.element }
+      });
+    } catch (e) {}
+  }
+
+  /* ---------- 보스 대사 (타자기 스트리밍) ---------- */
+  var _talkTimer = null;
+  function bossSay(text){
+    var box = $("bossTalk");
+    if (!box || !text) return;
+    if (_talkTimer) { clearInterval(_talkTimer); _talkTimer = null; }
+    var def = (state.bosses && state.bosses[state.tierIdx]) ? state.bosses[state.tierIdx].boss : null;
+    var portrait = def ? '<img class="talk-portrait" src="' + escapeHtml(bossImgSrc(def.file)) + '" alt="">' : '';
+    var who = def ? escapeHtml(def.title) : "보스";
+    box.classList.add("show");
+    box.innerHTML = portrait +
+      '<div class="talk-body"><div class="who"><span class="crown" aria-hidden="true">👑</span> ' + who + '</div>' +
+      '<div class="line" id="talkLine"></div></div><span class="talk-caret" aria-hidden="true">▾</span>';
+    var line = $("talkLine"), i = 0;
+    _talkTimer = setInterval(function(){
+      i++; line.textContent = text.slice(0, i);
+      if (i >= text.length) { clearInterval(_talkTimer); _talkTimer = null; }
+    }, 30);
+  }
+  function pickLine(arr){ return (arr && arr.length) ? arr[Math.floor(Math.random()*arr.length)] : ""; }
+
+  /* ---------- 스킬 배너 + 찬스바 ---------- */
+  function showSkillBanner(name, tier){
+    var b = $("skillBanner");
+    if (!b) return;
+    b.textContent = (tier >= 4 ? "✦ " : "") + name + (tier >= 4 ? " ✦" : "");
+    b.className = "skill-banner" + (tier >= 4 ? " t4" : "");
+    void b.offsetWidth; b.classList.add("show");
+  }
+  function startChanceBar(){
+    var wrap = $("chanceWrap"), fill = $("chanceFill");
+    if (!wrap || !fill) return;
+    state.fastMs = fastWindowMs();           // 이 문제의 빠른공격 창(학년별)
+    wrap.classList.add("show");
+    fill.style.setProperty("--chance-ms", state.fastMs + "ms");
+    fill.classList.remove("run"); void fill.offsetWidth; fill.classList.add("run");
+  }
+  function stopChanceBar(){ var w = $("chanceWrap"); if (w) w.classList.remove("show"); }
+
+  /* 단계별 별칭(군주 호칭) — 보스 이미지와 별개로 "단계 위엄"을 텍스트로 전한다 */
+  var TIER_TITLE = ["수문장", "포효하는 군주", "심연의 왕"];
+
+  /* ---------- state ---------- */
+  var state = {
+    grade: null,
+    bosses: [],        // [{tier, words:[item...], avgDiff, boss:{def...}}]
+    tierIdx: 0,        // 현재 도전 보스 인덱스
+    queue: [],         // 현재 보스 낱말 큐 (셔플)
+    qIdx: 0,
+    bossMaxHp: 100,
+    bossHp: 100,
+    lives: START_LIVES,
+    answered: false,
+    wrongCount: 0,     // 이번 전투 오답 수 (specialness 계산)
+    combo: 0,          // 연속 정답 수 (정답 시 +1, 오답 시 0)
+    maxCombo: 0,       // 이번 전투 최고 콤보
+    qStartTime: 0,     // 현재 문제 노출 시각(ms) — 빠른 응답 보너스 계산
+    solved: []         // 이번 전투에서 직접 맞힌 낱말 모음(복습용)
+  };
+
+  /* ---------- helpers ---------- */
+  function $(id){ return document.getElementById(id); }
+  function show(id){ ["screen-character","screen-start","screen-map","screen-prebattle","screen-battle","screen-result"].forEach(function(s){ $(s).classList.toggle("hidden", s!==id); }); window.scrollTo(0,0); }
+  function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+  function clamp(v,lo,hi){ return Math.max(lo, Math.min(hi, v)); }
+
+  function loadBest(){
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; }
+    catch(e){ return {}; }
+  }
+  function bestTierFor(grade){ var b=loadBest(); return b[grade] || 0; }  // 0 = none cleared
+  function saveBest(grade, tier){
+    var b = loadBest();
+    if ((b[grade]||0) < tier){ b[grade] = tier; try{ localStorage.setItem(STORE_KEY, JSON.stringify(b)); }catch(e){} }
+  }
+
+  /* 보스별 개인 최고 specialness 점수 (id별). improved 판정·갱신에 사용. */
+  function loadBestScores(){
+    try { return JSON.parse(localStorage.getItem(BEST_SCORE_KEY) || "{}") || {}; }
+    catch(e){ return {}; }
+  }
+  function bestScoreFor(bossId){ var b=loadBestScores(); return (typeof b[bossId] === "number") ? b[bossId] : -1; }
+  function saveBestScore(bossId, score){
+    var b = loadBestScores();
+    if ((typeof b[bossId] !== "number") || b[bossId] < score){ b[bossId] = score; try{ localStorage.setItem(BEST_SCORE_KEY, JSON.stringify(b)); }catch(e){} }
+  }
+
+  /* difficulty may be null for a few items → treat as median-ish so it still sorts */
+  function diffOf(it){ return (typeof it.difficulty === "number") ? it.difficulty : 0; }
+
+  /* tier 인덱스 → 보스 정의. 6종을 순환 매핑(0->1번 ... 5->6번, 6->다시 1번). */
+  function bossDefForTier(tierIdx){ return BOSS_DEFS[tierIdx % BOSS_DEFS.length]; }
+
+  /* ---------- build bosses from hardest words ---------- */
+  function buildBosses(grade){
+    var pool = ITEMS.filter(function(it){
+      return it.grade === grade && USE_TYPES[it.type] && it.context && Array.isArray(it.options) && it.options.length === 5;
+    });
+    // 가장 어려운 낱말부터 정렬 (difficulty 높을수록 어려움)
+    pool.sort(function(a,b){ return diffOf(b) - diffOf(a); });
+
+    var need = TIERS_PER_GRADE * WORDS_PER_BOSS;
+    var hardest = pool.slice(0, Math.min(need, pool.length));
+    // hardest[0]가 제일 어려움 → 마지막 보스로 가도록, 군집은 난이도 오름차순으로 쪼갠다.
+    // 쉬운 보스(1단계) = 상대적으로 덜 어려운 묶음, 어려운 보스(마지막) = 가장 어려운 묶음.
+    hardest.sort(function(a,b){ return diffOf(a) - diffOf(b); }); // 오름차순(덜 어려움 → 가장 어려움)
+
+    // 위력(_power 1~3)은 이 학년의 "가장 어려운 낱말 묶음" 안에서의 상대 난이도 순위로 정한다.
+    //   (학년마다 difficulty 절대 척도가 달라 절대값으로 끊으면 한 학년이 전부 같은 위력이 됨.
+    //    상대 순위로 끊으면 어느 학년이든 "더 어려운 낱말 = 더 큰 피해" 레버가 항상 살아 있다.)
+    // 이때 hardest는 난이도 오름차순(덜 어려움 → 가장 어려움)으로 정렬돼 있다.
+    var n = hardest.length;
+    hardest.forEach(function(it, i){
+      var frac = (n <= 1) ? 1 : (i / (n - 1)); // 0(덜 어려움) ~ 1(가장 어려움)
+      it._power = (frac >= 0.66) ? 3 : (frac >= 0.33 ? 2 : 1);
+    });
+
+    var perBoss = Math.max(1, Math.floor(hardest.length / TIERS_PER_GRADE));
+    var bosses = [];
+    for (var t=0; t<TIERS_PER_GRADE; t++){
+      var start = t * perBoss;
+      var end = (t === TIERS_PER_GRADE-1) ? hardest.length : start + perBoss;
+      var words = hardest.slice(start, end);
+      if (words.length === 0) continue;
+      var sum = words.reduce(function(s,it){ return s + diffOf(it); }, 0);
+      var idx = bosses.length;
+      bosses.push({ tier: idx+1, words: words, avgDiff: sum/words.length, boss: bossDefForTier(idx) });
+    }
+    return bosses;
+  }
+
+  /* damage per correct answer: harder word → bigger hit.
+     위력은 buildBosses에서 학년 내 상대 난이도 순위로 미리 매긴 it._power(1~3)를 쓴다. */
+  function powerTier(it){ return it._power || 1; }
+  function damageFor(it){
+    // 보스 체력 기준. 위력에 따라 14/20/28 → 보스 한 마리당 약 5~6대로 처치.
+    var p = powerTier(it);
+    return p === 3 ? 28 : (p === 2 ? 20 : 14);
+  }
+  function powerStars(it){ return "★".repeat(powerTier(it)) + "☆".repeat(3 - powerTier(it)); }
+
+  /* boss HP scales so each boss takes a few correct hits regardless of word count */
+  function computeBossHp(boss){
+    // 낱말들이 주는 평균 피해 * (낱말수 - 약간) → 모든 낱말을 다 맞히면 확실히 처치, 1~2개 실수해도 클리어 가능
+    var totalIfAllCorrect = boss.words.reduce(function(s,it){ return s + damageFor(it); }, 0);
+    return Math.round(totalIfAllCorrect * 0.85); // 한 판이 6~8문제쯤 가도록(콤보 배수도 약하게 캡)
+  }
+
+  /* ---------- boss figure: real boss IMAGE with HP-driven damage states ---------- */
+  function renderBossFig(def){
+    var fig = $("bossFig");
+    fig.className = "boss-fig";
+    if (/3-frost-wraith/.test(def.file)) fig.classList.add("flipx");  // 본래 오른쪽 보는 보스만 반전 → 왼쪽(나)을 향함
+    fig.setAttribute("data-dmg", "0");
+    // 투명 전투 스프라이트 사용. 없으면(생성 실패) 원본 장면 이미지로 폴백.
+    var sprite = escapeHtml(bossSpriteSrc(def.file));
+    var fallback = bossImgSrc(def.file).replace(/'/g, "%27");
+    fig.innerHTML =
+      '<img class="boss-img" alt="' + escapeHtml(def.title) + '" src="' + sprite +
+        '" onerror="this.onerror=null;this.src=\'' + fallback + '\';this.closest(\'.boss-fig\').classList.add(\'framed\')">' +
+      '<span class="cracks" aria-hidden="true"></span>' +
+      '<span class="spark" aria-hidden="true"></span>';
+  }
+  /* HP% → damage stage 0..3 (0 healthy, 3 near-death). */
+  function damageStage(){
+    var pct = state.bossMaxHp > 0 ? (state.bossHp / state.bossMaxHp) : 1;
+    if (pct > 0.66) return 0;
+    if (pct > 0.40) return 1;
+    if (pct > 0.15) return 2;
+    return 3;
+  }
+  function applyDamageStage(){
+    var fig = $("bossFig");
+    if (!fig) return;
+    var stage = damageStage();
+    fig.setAttribute("data-dmg", String(stage));
+    // 체력이 많이 닳으면(스테이지 3) 보스를 '손상된 다른 그림'으로 교체. 위에 색·균열 필터도 그대로.
+    var img = fig.querySelector(".boss-img");
+    if (img && state.bosses && state.bosses[state.tierIdx] && !fig.classList.contains("framed")){
+      var def = state.bosses[state.tierIdx].boss;
+      var want = stage >= 3 ? bossSpriteHurtSrc(def.file) : bossSpriteSrc(def.file);
+      if (img.getAttribute("data-cur") !== want){ img.setAttribute("data-cur", want); img.src = want; }
+    }
+  }
+
+  /* ---------- screen: start ---------- */
+  function refreshBestLine(){
+    var parts = [];
+    [3,4,5,6].forEach(function(g){
+      var t = bestTierFor(g);
+      if (t > 0) parts.push(g + "학년 " + t + "단계");
+    });
+    $("bestLine").textContent = parts.length ? ("최고 기록: " + parts.join(" · ")) : "아직 깬 보스가 없어요. 첫 보스에 도전해 봐요!";
+  }
+
+  /* ---------- screen: tier map ---------- */
+  function renderMap(){
+    $("mapGradeTitle").textContent = state.grade + "학년 보스";
+    var best = bestTierFor(state.grade);
+    var list = $("tierList");
+    list.innerHTML = "";
+    state.bosses.forEach(function(boss, i){
+      var tierNo = i + 1;
+      var def = boss.boss;
+      var title = TIER_TITLE[i] || TIER_TITLE[TIER_TITLE.length-1];
+      var cleared = best >= tierNo;
+      var unlocked = tierNo <= best + 1; // 다음 한 단계까지만 열림
+      var row = document.createElement("button");
+      row.className = "tier-row " + (cleared ? "cleared" : (unlocked ? "" : "locked"));
+      row.setAttribute("type","button");
+      var status = cleared ? "깸 ✔" : (unlocked ? "도전 가능" : "잠김 🔒");
+      var thumb = (unlocked || cleared)
+        ? '<span class="tthumb"><img alt="" src="' + escapeHtml(bossImgSrc(def.file)) + '"></span>'
+        : '<span style="font-size:1.4rem; width:40px; text-align:center" aria-hidden="true">🔒</span>';
+      row.innerHTML =
+        thumb +
+        '<span><span class="tn">' + tierNo + '단계 · ' + escapeHtml(def.title) + '</span>' +
+          '<span class="muted small" style="display:block">' + escapeHtml(title) + ' · 어려운 낱말 ' + boss.words.length + '개</span></span>' +
+        '<span class="ts">' + status + '</span>';
+      if (unlocked){
+        row.addEventListener("click", function(){ showPreBattle(i); });
+      } else {
+        row.disabled = true;
+      }
+      list.appendChild(row);
+    });
+  }
+
+  /* 전투 시작 전: 어떤 보스인지 + 이기면 받을 카드를 먼저 보여준다. */
+  function showPreBattle(tierIdx){
+    state.pendingTier = tierIdx;
+    var boss = state.bosses[tierIdx], def = boss.boss;
+    var title = TIER_TITLE[tierIdx] || TIER_TITLE[TIER_TITLE.length-1];
+    $("pbImg").src = bossImgSrc(def.file);
+    $("pbTier").textContent = (tierIdx+1) + "단계 · " + title;
+    $("pbTitle").textContent = def.title;
+    $("pbDesc").textContent = "어려운 낱말 " + boss.words.length + "개로 뭉친 보스예요. 맞혀서 쓰러뜨려요!";
+    $("pbCardImg").src = bossImgSrc(def.file);
+    $("pbCardName").textContent = def.title + " 카드 · " + title;
+    show("screen-prebattle");
+  }
+
+  /* ---------- battle flow ---------- */
+  function startBattle(tierIdx){
+    state.tierIdx = tierIdx;
+    var boss = state.bosses[tierIdx];
+    state.queue = shuffle(boss.words);
+    state.qIdx = 0;
+    state.bossMaxHp = computeBossHp(boss);
+    state.bossHp = state.bossMaxHp;
+    state.lives = START_LIVES;
+    state.answered = false;
+    state.wrongCount = 0;
+    state.combo = 0;
+    state.maxCombo = 0;
+    state.solved = [];
+    state._saidLow = false;
+    state.battleStart = Date.now();   // 익명 연구 데이터(세션 소요시간)용
+    updateCombo("reset");
+    stopChanceBar();
+
+    // 내 캐릭터 + 스킬 색
+    state.char = getChar() || CHARACTERS[0];
+    var pImg = $("playerImg");
+    if (pImg){ pImg.src = charImgSrc(state.char.id); pImg.alt = state.char.name; pImg.classList.toggle("flipx", !!state.char.flip); }
+
+    var def = boss.boss;
+    var title = TIER_TITLE[tierIdx] || TIER_TITLE[TIER_TITLE.length-1];
+    $("bossName").innerHTML = '<span class="crown" aria-hidden="true">👑</span> ' + escapeHtml(def.title);
+    $("playerInfoName").textContent = state.char ? state.char.name : "나";
+    if (state.char){ $("mtPortrait").src = charImgSrc(state.char.id); $("mtWho").textContent = state.char.name; }
+    $("tierChip").textContent = (tierIdx+1) + "단계";
+    renderBossFig(def);
+    var stg = $("stage");
+    stg.className = "stage";
+    stg.style.setProperty("--skill-c", state.char.color);   // 피격·볼트·스킬배너 색 = 내 캐릭터 원소색
+    $("screen-battle").style.setProperty("--skill-c", state.char.color);  // 하단 명령박스(내 차례)도 같은 색
+    // 보스별 배경(포켓몬식 장면). 가독성 위해 어둡게 오버레이. 없으면 기본 돌 배경 유지.
+    var bg = new Image();
+    bg.onload = function(){ stg.style.backgroundImage = "linear-gradient(rgba(12,16,26,.42),rgba(12,16,26,.72)), url('" + bossBgSrc(def.file) + "')"; stg.classList.add("has-bg"); };
+    bg.src = bossBgSrc(def.file);
+
+    updateHp(true);
+    updateLives();
+    applyDamageStage();
+    show("screen-battle");
+    renderQuestion();
+    bossSay(talkOf(def.id).meet);   // 보스 등장 대사
+  }
+
+  function updateHp(instant){
+    var pct = clamp(state.bossHp / state.bossMaxHp * 100, 0, 100);
+    var fill = $("hpFill");
+    if (instant) { fill.style.transition = "none"; }
+    fill.style.width = pct + "%";
+    fill.className = "hp-fill" + (pct <= 25 ? " hp-low" : (pct <= 55 ? " hp-mid" : ""));  // 체력에 따라 초록→노랑→빨강
+    if (instant) { void fill.offsetWidth; fill.style.transition = ""; }
+    $("hpNum").textContent = Math.max(0, Math.round(state.bossHp)) + " / " + state.bossMaxHp;
+  }
+
+  function updateLives(){
+    var s = "";
+    for (var i=0;i<START_LIVES;i++){
+      s += '<span class="' + (i < state.lives ? "" : "gone") + '" aria-hidden="true">❤️</span>';
+    }
+    var el = $("lives");
+    el.innerHTML = s;
+    el.setAttribute("aria-label", "남은 하트 " + state.lives + "개");
+    // 내 캐릭터도 체력(하트)에 따라 모습 변화: 0=멀쩡, 1=지침, 2=위태
+    var pf = $("playerFig");
+    if (pf){
+      var hurt = state.lives <= 1 ? 2 : (state.lives <= 2 ? 1 : 0);
+      pf.setAttribute("data-hurt", String(hurt));
+      // 하트가 1개 이하면 '지친 다른 그림'으로 교체
+      var pimg = pf.querySelector(".player-img");
+      if (pimg && state.char){
+        var want = state.lives <= 1 ? charTiredSrc(state.char.id) : charImgSrc(state.char.id);
+        if (pimg.getAttribute("data-cur") !== want){ pimg.setAttribute("data-cur", want); pimg.src = want; }
+      }
+    }
+  }
+
+  function currentItem(){ return state.queue[state.qIdx]; }
+
+  function renderQuestion(){
+    var it = currentItem();
+    state.answered = false;
+    $("feedback").className = "fb hidden";
+    $("feedback").innerHTML = "";
+    $("nextBtn").classList.add("hidden");
+
+    $("qProgress").textContent = "낱말 " + (state.qIdx+1) + " / " + state.queue.length;
+    $("qPower").textContent = "위력 " + powerStars(it);
+    $("qStem").textContent = it.stem || "밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.";
+
+    // 대상 낱말은 항상 칩으로 명시 (활용형이라 문장에서 못 찾아도 무엇을 풀어야 할지 분명히)
+    $("qTarget").innerHTML = '뜻을 고를 낱말: <b>' + escapeHtml(it.word || "") + '</b>';
+
+    // context with highlighted word (활용형이면 가장 긴 일치 접두사=어간을 강조)
+    $("qContext").innerHTML = highlightContext(it.context || "", it.word || "");
+
+    // options
+    var wrap = $("qOptions");
+    wrap.innerHTML = "";
+    it.options.forEach(function(opt, idx){
+      var b = document.createElement("button");
+      b.className = "btn opt";
+      b.setAttribute("type","button");
+      b.dataset.idx = idx;
+      b.innerHTML = '<span class="num" aria-hidden="true">' + (idx+1) + '</span>' + escapeHtml(opt);
+      b.addEventListener("click", function(){ answer(idx); });
+      wrap.appendChild(b);
+    });
+    state.qStartTime = Date.now();   // 빠른 응답 보너스 측정 시작
+    startChanceBar();                // 빠른 공격 찬스 바(예측 가능하게 안내)
+    window.scrollTo(0, 0);
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c];
+    });
+  }
+
+  /* 문장에서 대상 낱말을 강조. 정확히 있으면 그대로, 활용형(예: '변화되다'→'변화되고')이면
+     낱말의 가장 긴 접두사(어간)가 문장에 나타나는 지점을 찾아 그 부분만 강조한다. */
+  function highlightContext(ctx, word){
+    var safeCtx = escapeHtml(ctx);
+    if (!word) return safeCtx;
+    var match = "";  // 원문(ctx) 기준 실제로 강조할 부분 문자열
+    var pos = ctx.indexOf(word);
+    if (pos >= 0){
+      match = word;
+    } else {
+      // 어간 추정: 낱말 길이를 줄여가며 문장에 등장하는 가장 긴 접두사를 찾는다 (최소 2글자)
+      for (var len = word.length - 1; len >= 2; len--){
+        var pre = word.slice(0, len);
+        var p = ctx.indexOf(pre);
+        if (p >= 0){ match = pre; pos = p; break; }
+      }
+    }
+    if (!match || pos < 0) return safeCtx; // 그래도 못 찾으면 칩으로만 안내(문장은 그대로)
+    var before = escapeHtml(ctx.slice(0, pos));
+    var hit = escapeHtml(ctx.slice(pos, pos + match.length));
+    var after = escapeHtml(ctx.slice(pos + match.length));
+    return before + "<mark>" + hit + "</mark>" + after;
+  }
+
+  function floatText(txt, cls){
+    var f = $("floatTxt");
+    f.innerHTML = txt;   // 고정 문자열/숫자만 들어옴(보너스 <span> 포함) — 사용자 입력 아님
+    f.className = "float " + cls;
+    void f.offsetWidth;
+    f.className = "float " + cls + " show";
+  }
+
+  /* 등급별로 다른 공격 애니메이션. t1=일격(볼트1) t2=연타(볼트2) t3=강타(볼트2+슬래시) t4=필살기(난사+슬래시+화면플래시).
+     HP/상태는 answer()에서 이미 동기 반영. 여기서는 시각 효과만. */
+  function spawnBolt(tier, dy){
+    var arena = $("arena"); if (!arena) return;
+    var b = document.createElement("span");
+    b.className = "attack-bolt go" + (tier >= 2 ? " t" + Math.min(tier, 4) : "");
+    if (dy) b.style.bottom = (62 + dy) + "px";
+    arena.appendChild(b);
+    setTimeout(function(){ if (b.parentNode) b.parentNode.removeChild(b); }, 340);
+  }
+  function doSlash(tier){
+    var s = $("slashFx"); if (!s) return;
+    s.className = "slash"; void s.offsetWidth; s.className = "slash go t" + Math.min(tier, 4);
+  }
+  function charSkillFxSrc(fx){ return IMG_BASE + "assets/skillfx/" + fx + ".png"; }
+  function showSkillFx(tier){
+    var el = $("skillFx"); if (!el || !state.char) return;
+    var fx = state.char.id.split("-")[0];                 // ember/frost/gale/star/bolt/leaf
+    var img = (tier >= 4) ? (fx + "-ult") : fx;           // 필살기 = 전용 대형 이펙트(다른 그림)
+    el.style.backgroundImage = "url('" + charSkillFxSrc(img) + "')";
+    el.className = "skill-fx" + (tier >= 4 ? " t4" : (tier <= 1 ? " t1" : ""));  // 등급별로 크기·그림이 다르게
+    void el.offsetWidth; el.classList.add("go");
+  }
+  function fireAttack(dmg, bonusLabel, tier){
+    var player = $("playerFig");
+    if (player){ player.classList.remove("attack"); void player.offsetWidth; player.classList.add("attack"); }
+    var count = tier >= 4 ? 4 : (tier >= 2 ? 2 : 1);     // 연타/난사 = 볼트 개수
+    for (var i = 0; i < count; i++){
+      (function(d, off){ setTimeout(function(){ spawnBolt(tier, off); }, d); })(i * 85, (i % 2 ? 1 : -1) * (i * 8));
+    }
+    if (tier >= 3) setTimeout(function(){ doSlash(tier); }, 130);   // 강타+ = 슬래시 아크
+    if (tier >= 4){
+      var st = $("stage"); st.classList.remove("ult"); void st.offsetWidth; st.classList.add("ult");
+      setTimeout(function(){ st.classList.remove("ult"); }, 650);
+    }
+    setTimeout(function(){
+      showSkillFx(tier);   // 원소 이펙트 burst가 보스 위에 터짐(화려함)
+      floatText("-" + dmg + (bonusLabel ? '<span class="bonus">' + bonusLabel + '</span>' : ''), "dmg");
+      if (state.bossHp > 0){
+        var fig = $("bossFig");
+        if (fig){ fig.classList.remove("hit","bigspark"); void fig.offsetWidth; fig.classList.add("hit"); if (tier >= 3) fig.classList.add("bigspark"); }
+      }
+    }, tier >= 4 ? 320 : 220);
+  }
+
+  /* 오답: 보스가 플레이어를 공격 → 플레이어가 데미지를 입는 연출(보스가 맞는 게 아니라 내가 맞는 느낌). */
+  function bossCounter(){
+    var bf = $("bossFig");
+    if (bf){ bf.classList.remove("lunge"); void bf.offsetWidth; bf.classList.add("lunge"); }   // 보스가 달려듦
+    var st = $("stage"); st.classList.remove("attacking"); void st.offsetWidth; st.classList.add("attacking"); // 화면 흔들림+붉은 비네트
+    setTimeout(function(){
+      var pf = $("playerFig");
+      if (pf){ pf.classList.remove("hurt"); void pf.offsetWidth; pf.classList.add("hurt"); }   // 내 캐릭터 피격(붉게·뒤로)
+      floatText("💔 -하트", "miss");
+    }, 180);
+  }
+
+  /* 보스 반응 대사(가끔). hit=피격 반응/저체력, atk=반격 */
+  function bossReact(kind){
+    var def = state.bosses[state.tierIdx].boss;
+    var t = talkOf(def.id);
+    if (kind === "hit"){
+      var pct = state.bossMaxHp > 0 ? (state.bossHp / state.bossMaxHp) : 1;
+      if (pct <= 0.30 && !state._saidLow){ state._saidLow = true; bossSay(t.low); return; }
+      if (Math.random() < 0.5) bossSay(pickLine(t.hit));
+    } else if (kind === "atk"){
+      bossSay(pickLine(t.atk));
+    }
+  }
+
+  /* 콤보 미터(전투화면 상단). kind: "hit"(정답) | "break"(오답) | "reset"(전투 시작) */
+  function updateCombo(kind){
+    var el = $("comboMeter");
+    if (!el) return;
+    if (kind === "hit" && state.combo >= 2){
+      el.textContent = "🔥 콤보 ×" + state.combo;
+      el.className = "combo-meter show";
+      void el.offsetWidth;
+      el.classList.add("bump");
+    } else if (kind === "break"){
+      if (el.classList.contains("show")){
+        el.textContent = "콤보 끊김!";
+        el.className = "combo-meter show broke";
+        setTimeout(function(){ if (state.combo < 2){ el.className = "combo-meter"; el.textContent = ""; } }, 750);
+      }
+    } else {
+      el.className = "combo-meter";
+      el.textContent = "";
+    }
+  }
+
+  /* 위(전투)와 아래(문제)를 동시에 보기 어려운 아이를 위해 '주의'를 순차로 안내한다:
+     답 선택 → (잠깐) 위로 시선 이동해 스킬/피격을 봄 → 그 다음 아래에서 정답 확인. */
+  function scrollToBattle(){
+    try { $("stage").scrollIntoView({ behavior:"smooth", block:"start" }); }
+    catch(e){ try { window.scrollTo(0,0); } catch(_e){} }
+  }
+  function scrollToFeedback(){
+    try { $("feedback").scrollIntoView({ behavior:"smooth", block:"center" }); } catch(e){}
+  }
+
+  function answer(idx){
+    if (state.answered) return;
+    state.answered = true;
+    var it = currentItem();
+    var correctIdx = it.answer - 1;
+    var btns = $("qOptions").querySelectorAll(".opt");
+    btns.forEach(function(b){ b.disabled = true; });
+    var chosen = btns[idx], correctBtn = btns[correctIdx];
+    stopChanceBar();
+    var isCorrect = (idx === correctIdx);
+
+    // 고른/정답 버튼은 즉시 표시(내 선택 확인), 단 정답 '확인 문구'는 전투 연출 뒤로 미룬다.
+    if (isCorrect) { correctBtn.classList.add("correct"); }
+    else { chosen.classList.add("wrong"); correctBtn.classList.add("correct"); }
+
+    // 데미지/상태는 동기 계산 (콤보·속도 보너스는 약하게 캡 → 한 판이 너무 빨리 안 끝나게)
+    var dmg = 0, sName = "", tier = 1, bonusLabel = "";
+    if (isCorrect){
+      state.combo += 1;
+      if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+      var base = damageFor(it);
+      var comboMult = 1 + Math.min(state.combo - 1, 4) * 0.10;          // ×1.0 → ×1.4
+      var elapsed = state.qStartTime ? (Date.now() - state.qStartTime) / 1000 : 99;
+      var fw = (state.fastMs || 4200) / 1000;
+      var fast = elapsed < fw, quick = elapsed < fw * 1.8;
+      var speedMult = fast ? 1.2 : (quick ? 1.1 : 1.0);
+      dmg = Math.round(base * comboMult * speedMult);
+      state.bossHp = Math.max(0, state.bossHp - dmg);
+      state.solved.push(it);
+      tier = skillTier(state.combo, fast, quick);
+      sName = skillName(tier);
+      var bonus = [];
+      if (state.combo >= 2) bonus.push("🔥콤보 ×" + state.combo);
+      if (fast) bonus.push("⚡빠른 공격!"); else if (quick) bonus.push("⚡신속");
+      bonusLabel = bonus.join("  ");
+    } else {
+      state.lives -= 1; state.wrongCount += 1; state.combo = 0;
+    }
+    var won = state.bossHp <= 0, lost = state.lives <= 0;
+
+    // 시선을 위로: 문제 카드를 잠깐 흐리고 전투 장면으로 스크롤
+    $("qCard").classList.add("battling");
+    scrollToBattle();
+
+    // (1) 약간의 딜레이 뒤 → 위에서 스킬/피격 연출
+    setTimeout(function(){
+      if (isCorrect){
+        showSkillBanner(sName, tier);
+        fireAttack(dmg, bonusLabel, tier);
+        updateHp(false); applyDamageStage(); updateCombo("hit");
+        if (won) setTimeout(playDefeatBurst, 260); else bossReact("hit");
+      } else {
+        updateLives(); updateCombo("break");
+        bossCounter();
+        bossReact("atk");
+      }
+    }, 380);
+
+    // (2) 전투 연출을 다 본 뒤 → 아래에서 정답 확인 + 다음 버튼, 그쪽으로 스크롤
+    setTimeout(function(){
+      $("qCard").classList.remove("battling");
+      showFeedback(isCorrect, it, dmg, sName);
+      if (won) lockNext("승리 보기 ▶", function(){ endBattle(true); });
+      else if (lost) lockNext("결과 보기 ▶", function(){ endBattle(false); });
+      else if (state.qIdx >= state.queue.length - 1) lockNext("다음 ▶", function(){ state.queue = shuffle(state.queue); state.qIdx = 0; renderQuestion(); });
+      else lockNext("다음 ▶", function(){ state.qIdx += 1; renderQuestion(); });
+      scrollToFeedback();
+    }, won ? 1900 : 1450);
+  }
+
+  /* defeat shatter: crumble the portrait + fling shards */
+  function playDefeatBurst(){
+    var fig = $("bossFig");
+    if (!fig) return;
+    try { bossSay(talkOf(state.bosses[state.tierIdx].boss.id).die); } catch (e) {}  // 격파 대사
+    fig.classList.remove("hit","lunge");
+    fig.classList.add("defeated");
+    // shard burst (respect reduced motion — CSS disables the animation; we still add nodes harmlessly)
+    var shards = document.createElement("span");
+    shards.className = "shards";
+    for (var i=0;i<10;i++){
+      var s = document.createElement("i");
+      var ang = (Math.PI * 2) * (i / 10) + Math.random()*0.5;
+      var dist = 60 + Math.random()*40;
+      s.style.setProperty("--dx", Math.cos(ang)*dist + "px");
+      s.style.setProperty("--dy", Math.sin(ang)*dist + "px");
+      shards.appendChild(s);
+    }
+    fig.appendChild(shards);
+    void shards.offsetWidth;
+    shards.classList.add("go");
+  }
+
+  function showFeedback(good, it, dmg, sName){
+    var fb = $("feedback");
+    fb.className = "fb " + (good ? "good" : "bad");
+    var meaning = it.options[it.answer - 1];
+    if (good){
+      var comboNote = state.combo >= 2 ? ' <span class="muted small">· 🔥콤보 ×' + state.combo + '</span>' : '';
+      fb.innerHTML =
+        '<span class="ic" aria-hidden="true">O</span>' +
+        '<span class="txt">정답! <b>' + escapeHtml(sName || "공격") + '</b>(으)로 <b>' + dmg + '</b>만큼 피해! <span class="muted small">(위력 ' + powerStars(it) + ')</span>' + comboNote + '</span>';
+    } else {
+      fb.innerHTML =
+        '<span class="ic" aria-hidden="true">X</span>' +
+        '<span class="txt">아쉬워요. 보스가 반격해 하트가 줄었어요.' +
+        '<span class="answer-meaning">정답: ' + escapeHtml(it.word) + ' → ' + escapeHtml(meaning) + '</span></span>';
+    }
+  }
+
+  function lockNext(label, fn){
+    var btn = $("nextBtn");
+    btn.textContent = label;
+    btn.classList.remove("hidden");
+    btn.onclick = fn;
+    btn.focus();
+  }
+
+  /* ---------- specialness score [0,1] for THIS clear ----------
+     단순 결합: 남은 하트 비율(성취) + 도달 단계(난이도) + 무실수 보너스(정밀). */
+  function computeSpecialness(){
+    var livesRatio = clamp(state.lives / START_LIVES, 0, 1);        // 0..1 (덜 다칠수록 ↑)
+    var tierFrac = (TIERS_PER_GRADE <= 1) ? 1 : (state.tierIdx / (TIERS_PER_GRADE - 1)); // 0..1 (높은 단계 ↑)
+    var cleanBonus = (state.wrongCount === 0) ? 1 : 0;              // 무실수면 1
+    // 가중합: 하트 0.5 + 단계 0.3 + 무실수 0.2 → [0,1]
+    var score = 0.5 * livesRatio + 0.3 * tierFrac + 0.2 * cleanBonus;
+    return clamp(score, 0, 1);
+  }
+
+  /* ---------- award card on defeat ---------- */
+  function awardBossCard(){
+    var revealEl = $("revealCard");
+    if (!CARDS){ revealEl.classList.add("hidden"); return; } // cards.js 미로딩 시 안전 폴백
+    var boss = state.bosses[state.tierIdx];
+    var def = boss.boss;
+    var score = computeSpecialness();
+
+    // first: 컬렉션에 이 보스 카드가 아직 없으면 true
+    var first = true;
+    try { var col = CARDS.getCollection() || {}; first = !col[def.id]; } catch(e){ first = true; }
+
+    // improved: 이 보스의 개인 최고 specialness를 이번에 넘었으면 true (넘었으면 갱신)
+    var prevBest = bestScoreFor(def.id);
+    var improved = (prevBest >= 0) && (score > prevBest + 1e-9);
+    saveBestScore(def.id, score); // 항상 최고치로 갱신 시도
+
+    var rarity = CARDS.rarityFromScore(score, { first: first, improved: improved });
+    var res = CARDS.award({
+      id: def.id, game: "boss-battle", gameLabel: "보스전", kind: "boss",
+      title: def.title, image: def.file, rarity: rarity,
+      meta: { tier: state.tierIdx + 1, livesLeft: state.lives, score: Math.round(score*100)/100 }
+    });
+    if (!res){ revealEl.classList.add("hidden"); return; }
+
+    // reveal with flip/sparkle
+    var host = $("revealHost");
+    host.innerHTML = "";
+    host.appendChild(CARDS.renderCard(res.card, { isNew: true }));
+
+    var special = $("revealSpecial");
+    if (res.upgraded || improved){
+      special.innerHTML = '<span class="rv-special">★ 더 특별한 카드! ★</span>';
+    } else {
+      special.innerHTML = "";
+    }
+    var added = $("revealAdded");
+    added.textContent = res.isNew ? "컬렉션에 추가! (처음 획득)" : ("컬렉션에 추가! (×" + res.card.count + ")");
+    revealEl.classList.remove("hidden");
+  }
+
+  function endBattle(win){
+    if (win){
+      var tierNo = state.tierIdx + 1;
+      saveBest(state.grade, tierNo);
+    }
+    renderResult(win);
+    show("screen-result");
+    postBattleResult(win);   // 익명 연구 데이터(있을 때만 허브로)
+  }
+
+  /* 세션 단위 익명 결과 적재(연구 '중간'). PII 없음 — 학년/단계/맞힌 낱말·소요시간만. */
+  function postBattleResult(win){
+    if (!(window.VocabCards && VocabCards.postResult)) return;
+    var seen = {}, items = [];
+    state.solved.forEach(function(it){
+      if (seen[it.id]) return; seen[it.id] = 1;
+      items.push({ word: it.word, power: powerTier(it), correct: true });
+    });
+    try {
+      VocabCards.postResult("boss-battle", {
+        score: items.length,
+        durationMs: state.battleStart ? (Date.now() - state.battleStart) : null,
+        items: { win: win, grade: state.grade, tier: state.tierIdx + 1,
+                 maxCombo: state.maxCombo || 0, solved: items }
+      });
+    } catch (e) {}
+  }
+
+  function renderResult(win){
+    var boss = state.bosses[state.tierIdx];
+    var def = boss.boss;
+    var title = TIER_TITLE[state.tierIdx] || TIER_TITLE[TIER_TITLE.length-1];
+    var tierNo = state.tierIdx + 1;
+    var isLast = state.tierIdx >= state.bosses.length - 1;
+
+    if (win){
+      $("resultEmoji").textContent = "🏆";
+      $("resultTitle").textContent = tierNo + "단계 격파!";
+      $("resultMsg").textContent = isLast
+        ? (state.grade + "학년 마지막 보스 「" + def.title + "」까지 모두 이겼어요. 최고예요!")
+        : ("「" + def.title + "」을(를) 이겼어요. 더 센 " + (tierNo+1) + "단계가 열렸어요.");
+      $("resNext").textContent = isLast ? "보스 목록 ▶" : (tierNo+1) + "단계로 ▶";
+      awardBossCard(); // 카드 획득 + 공개
+    } else {
+      $("resultEmoji").textContent = "🛡️";
+      $("resultTitle").textContent = "이번엔 여기까지";
+      $("resultMsg").textContent = "하트를 다 썼어요. 어려운 낱말들이라 그래요 — 뜻을 익히고 다시 도전하면 더 쉬워져요.";
+      $("resNext").textContent = "보스 목록 ▶";
+      $("revealCard").classList.add("hidden"); // 패배 시 카드 공개 숨김
+    }
+
+    // recap: words the learner actually solved this battle (cultivate, not score)
+    var recap = $("recapList");
+    recap.innerHTML = "";
+    var solvedUnique = [];
+    var seen = {};
+    state.solved.forEach(function(it){ if(!seen[it.id]){ seen[it.id]=1; solvedUnique.push(it); } });
+
+    if (solvedUnique.length === 0){
+      $("recapHint").textContent = "이번엔 맞힌 낱말이 없었어요. 아래 다시 도전에서 한 번 더 만나 봐요.";
+      // show the boss words to study even on a clean loss
+      boss.words.slice(0, 5).forEach(function(it){ recap.appendChild(recapRow(it, true)); });
+    } else {
+      $("recapHint").textContent = "직접 풀어낸 어려운 낱말이에요. 뜻을 한 번 더 익혀 둬요.";
+      solvedUnique.forEach(function(it){ recap.appendChild(recapRow(it, false)); });
+    }
+  }
+
+  function recapRow(it, study){
+    var meaning = it.options[it.answer - 1];
+    var row = document.createElement("div");
+    row.className = "recap-item";
+    row.innerHTML =
+      '<span class="w">' + escapeHtml(it.word) + '</span>' +
+      '<span class="arrow" aria-hidden="true">→</span>' +
+      '<span class="m">' + escapeHtml(meaning) + (study ? ' <span class="muted small">(아직 못 푼 낱말)</span>' : '') + '</span>';
+    return row;
+  }
+
+  /* ---------- keyboard 1..5 ---------- */
+  document.addEventListener("keydown", function(e){
+    if ($("screen-battle").classList.contains("hidden")) return;
+    if (e.key >= "1" && e.key <= "5"){
+      if (!state.answered){
+        var idx = parseInt(e.key,10) - 1;
+        var it = currentItem();
+        if (it && idx < it.options.length){ e.preventDefault(); answer(idx); }
+      }
+    } else if (e.key === "Enter" || e.key === " "){
+      var nb = $("nextBtn");
+      if (!nb.classList.contains("hidden")){ e.preventDefault(); nb.click(); }
+    }
+  });
+
+  /* ---------- wiring ---------- */
+  $("gradeRow").addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-grade]");
+    if (!btn) return;
+    state.grade = parseInt(btn.dataset.grade, 10);
+    state.bosses = buildBosses(state.grade);
+    if (state.bosses.length === 0){
+      alert("이 학년의 보스 낱말을 만들 수 없어요.");
+      return;
+    }
+    renderMap();
+    show("screen-map");
+  });
+
+  $("mapBack").addEventListener("click", function(){ refreshBestLine(); show("screen-start"); });
+  $("battleBack").addEventListener("click", function(){ renderMap(); show("screen-map"); });
+
+  $("charConfirm").addEventListener("click", confirmChar);
+  $("charChange").addEventListener("click", function(){ renderCharSelect(); show("screen-character"); });
+
+  $("pbStart").addEventListener("click", function(){ startBattle(state.pendingTier); });
+  $("pbBack").addEventListener("click", function(){ renderMap(); show("screen-map"); });
+
+  $("resRetry").addEventListener("click", function(){ startBattle(state.tierIdx); });
+  $("resNext").addEventListener("click", function(){
+    var best = bestTierFor(state.grade);
+    var isLast = state.tierIdx >= state.bosses.length - 1;
+    // if just won a non-last tier, jump straight into the newly unlocked tier? -> go to map for clarity
+    renderMap();
+    show("screen-map");
+  });
+
+  /* ---------- init ---------- */
+  refreshBestLine();
+  if (getChar()){ refreshCharCurrent(); show("screen-start"); }
+  else { renderCharSelect(); show("screen-character"); }   // 첫 방문 = 캐릭터부터 고르기
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,757 @@
+<!doctype html>
+<!--
+  게임명: 약점 도장(道場) (Weakness Dojo)
+  전경 동기 레버: 유능감/숙달 (mastery/competence) — 틀린 낱말만 모아 다시 익히는 간격 반복(SRS) 수련. 솔로.
+  엔진: 라이트너(Leitner) 상자 시스템. 틀린 낱말은 1번 상자(곧 복습)로 들어오고, 맞히면 윗 상자(긴 간격)로 승급,
+        틀리면 1번 상자로 강등. 최상위 상자를 통과하면 "수련 완료(졸업/숙달)". localStorage로 세션 간 영속.
+  첫 실행: 이력이 없으면 짧은 진단 수련으로 약점 낱말을 가려낸 뒤 그 낱말만 드릴.
+  사용 문항유형: 가(뜻풀이-명사개념) · 나(맥락의미-용언) · 라(유의어) — 모두 밑줄 맥락문장 + 뜻/유의어 보기.
+  match→cultivate: 점수·랭킹이 아니라 "내 약점을 통과시키는 것"이 보상. 상자 이동·졸업 수·띠 등급을 정보적으로 되먹임 —
+    오늘 풀 약점을 학습자 수준에 맞추고(match), 틀린 낱말을 스스로 통과시킨 과정과 숙달 진척을 짚어 키운다(cultivate).
+  A11Y: O/X 아이콘+글자 피드백(색만으로 정오 구분 금지), 숫자키 1~5 조작, 44px+ 터치 타깃, 모바일 세로 반응형, 한국어 UI.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>약점 도장</title>
+<script src="../../data/items.js"></script>
+<style>
+  :root{
+    --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+    --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+    --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+    --r:16px; --pad:18px;
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(900px 420px at 50% -8%, rgba(124,92,255,.12), transparent 60%),
+      var(--bg);
+    color:var(--text); font-family:var(--font);
+    line-height:1.55; -webkit-text-size-adjust:100%;
+    min-height:100vh; min-height:100dvh;
+  }
+  .wrap{max-width:560px; margin:0 auto; padding:16px 14px calc(28px + env(safe-area-inset-bottom));}
+  h1{font-size:1.55rem; margin:.2em 0 .05em; letter-spacing:-.02em;}
+  h1 .kanji{color:var(--muted); font-weight:600; font-size:1.05rem; margin-left:6px;}
+  .sub{color:var(--muted); font-size:.95rem; margin:0 0 16px;}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:var(--pad); margin:12px 0;}
+  .hidden{display:none !important;}
+  .center{text-align:center;}
+
+  /* 띠(belt) 등급 헤더 */
+  .belt{
+    display:flex; align-items:center; gap:12px; padding:14px 16px; border-radius:var(--r);
+    border:1px solid var(--line); background:linear-gradient(135deg, var(--surface2), var(--surface));
+    margin:10px 0 6px;
+  }
+  .belt-icon{
+    flex:0 0 48px; height:48px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    font-size:1.5rem; background:var(--bg); border:1px solid var(--line);
+  }
+  .belt-name{font-weight:800; font-size:1.12rem;}
+  .belt-desc{color:var(--muted); font-size:.84rem;}
+
+  /* buttons */
+  button{font-family:inherit; cursor:pointer;}
+  .btn{
+    width:100%; min-height:52px; border-radius:14px; border:1px solid var(--line);
+    background:var(--surface2); color:var(--text); font-size:1.05rem; font-weight:600;
+    padding:12px 14px; margin:8px 0; transition:transform .08s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:active{transform:scale(.98);}
+  .btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand2)); border:none; color:#fff;}
+  .btn.ghost{background:transparent;}
+  .btn:disabled{opacity:.5; cursor:default;}
+  .grade-row{display:flex; gap:8px; flex-wrap:wrap;}
+  .grade-row .gbtn{
+    flex:1 1 28%; min-width:84px; min-height:46px; margin:5px 0;
+    border-radius:12px; border:1px solid var(--line); background:var(--surface2);
+    color:var(--text); font-size:1rem; font-weight:700; padding:10px 8px;
+  }
+  .grade-row .gbtn[aria-pressed="true"]{
+    background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent; color:#fff;
+  }
+
+  /* 수련 현황 chips */
+  .status-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:10px 0;}
+  .stat{
+    background:var(--surface2); border:1px solid var(--line); border-radius:14px; padding:12px 8px; text-align:center;
+  }
+  .stat .v{font-size:1.7rem; font-weight:800; line-height:1; color:var(--text);}
+  .stat .v.ok{color:var(--ok);}
+  .stat .v.warn{color:var(--warn);}
+  .stat .v.brand{color:var(--brand);}
+  .stat .l{font-size:.74rem; color:var(--muted); margin-top:5px;}
+
+  /* 라이트너 상자 막대 */
+  .boxes{margin:12px 0 2px;}
+  .boxes .bx-title{font-size:.82rem; color:var(--muted); margin-bottom:8px; display:flex; justify-content:space-between;}
+  .bx-row{display:flex; gap:7px; align-items:flex-end;}
+  .bx{
+    flex:1; background:var(--surface2); border:1px solid var(--line); border-radius:11px;
+    padding:8px 4px 7px; text-align:center; position:relative; min-height:62px;
+    display:flex; flex-direction:column; justify-content:flex-end; gap:3px;
+  }
+  .bx .cnt{font-size:1.25rem; font-weight:800;}
+  .bx .nm{font-size:.62rem; color:var(--muted); line-height:1.15;}
+  .bx.has{border-color:var(--brand);}
+  .bx.grad{border-color:var(--ok); background:rgba(62,207,142,.12);}
+  .bx.grad .cnt{color:var(--ok);}
+  .bx.due::after{
+    content:""; position:absolute; top:6px; right:6px; width:8px; height:8px; border-radius:50%;
+    background:var(--warn); box-shadow:0 0 0 3px rgba(255,204,102,.18);
+  }
+
+  /* 진척 막대 */
+  .pbwrap{margin:14px 0 2px;}
+  .pblab{font-size:.78rem; color:var(--muted); display:flex; justify-content:space-between; margin-bottom:6px;}
+  .pbtrack{height:10px; background:var(--surface2); border:1px solid var(--line); border-radius:7px; overflow:hidden;}
+  .pbfill{height:100%; background:linear-gradient(90deg,var(--brand),var(--ok)); width:0%; transition:width .6s cubic-bezier(.22,1,.36,1);}
+
+  /* 세션 진행 표시 */
+  .qmeta{display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:.82rem; margin-bottom:6px;}
+  .qmeta .tag{background:var(--surface2); border:1px solid var(--line); border-radius:999px; padding:3px 10px;}
+  .qmeta .tag.box1{border-color:var(--warn); color:var(--warn);}
+  .qmeta .tag.diag{border-color:var(--brand2); color:#c7b9ff;}
+  .progress-dots{display:flex; gap:5px; margin:2px 0 12px; flex-wrap:wrap;}
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--surface2); border:1px solid var(--line);}
+  .dot.done{background:var(--muted); border-color:var(--muted);}
+  .dot.cur{background:var(--brand); border-color:var(--brand); box-shadow:0 0 0 3px rgba(91,140,255,.2);}
+
+  .stem{font-size:1rem; color:var(--muted); margin:2px 0 12px;}
+  .context{
+    font-size:1.3rem; font-weight:600; background:var(--surface2); border:1px solid var(--line);
+    border-radius:14px; padding:16px; margin-bottom:14px; word-break:keep-all;
+  }
+  .target{text-decoration:underline; text-decoration-thickness:3px; text-underline-offset:4px;
+    text-decoration-color:var(--brand); font-weight:800;}
+
+  .opt{
+    display:flex; align-items:center; gap:12px; text-align:left; min-height:54px;
+    width:100%; border-radius:14px; border:1px solid var(--line); background:var(--surface2);
+    color:var(--text); font-size:1.08rem; padding:12px 14px; margin:9px 0;
+    transition:transform .08s ease, background .15s ease, border-color .15s ease;
+  }
+  .opt:active{transform:scale(.99);}
+  .opt .num{
+    flex:0 0 30px; height:30px; border-radius:8px; background:var(--bg); border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center; font-weight:800; color:var(--muted); font-size:.95rem;
+  }
+  .opt.correct{border-color:var(--ok); background:rgba(62,207,142,.16);}
+  .opt.wrong{border-color:var(--no); background:rgba(255,107,107,.16);}
+  .opt.correct .num{background:var(--ok); color:#06281c; border-color:var(--ok);}
+  .opt.wrong .num{background:var(--no); color:#3a0c0c; border-color:var(--no);}
+  .opt[disabled]{opacity:.92; cursor:default;}
+  .opt .mark{margin-left:auto; font-weight:900; font-size:1.25rem;}
+
+  /* 피드백 */
+  .fb{border-radius:14px; padding:14px; margin:12px 0; border:1px solid var(--line); animation:pop .25s ease;}
+  .fb.ok{background:rgba(62,207,142,.14); border-color:var(--ok);}
+  .fb.no{background:rgba(255,107,107,.14); border-color:var(--no);}
+  .fb .head{display:flex; align-items:center; gap:9px; font-weight:800; font-size:1.12rem;}
+  .fb .icon{font-size:1.35rem;}
+  .fb .why{margin-top:8px; color:var(--text); font-size:.98rem;}
+  .fb .move{margin-top:7px; color:var(--muted); font-size:.9rem;}
+  .fb .move b{color:var(--text);}
+  @keyframes pop{from{transform:translateY(6px); opacity:0;} to{transform:translateY(0); opacity:1;}}
+
+  .toast{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%);
+    background:linear-gradient(135deg,var(--brand2),var(--brand)); color:#fff;
+    padding:12px 18px; border-radius:999px; font-weight:800; box-shadow:0 8px 28px rgba(0,0,0,.4);
+    z-index:50; animation:toastin .35s ease; max-width:90vw; text-align:center;
+  }
+  @keyframes toastin{from{transform:translate(-50%,16px); opacity:0;} to{transform:translate(-50%,0); opacity:1;}}
+
+  .row{display:flex; gap:10px;}
+  .row .btn{margin:8px 0;}
+  .help{color:var(--muted); font-size:.86rem;}
+  .help b{color:var(--text);}
+  kbd{background:var(--surface2); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:.8em;}
+  a.reset{color:var(--muted); font-size:.8rem; text-decoration:underline; cursor:pointer;}
+  .big{font-size:2.6rem; font-weight:800; line-height:1;}
+  .word-list{display:flex; flex-wrap:wrap; gap:7px; margin-top:8px;}
+  .wchip{
+    background:var(--surface2); border:1px solid var(--line); border-radius:999px; padding:6px 11px;
+    font-size:.86rem; display:flex; align-items:center; gap:6px;
+  }
+  .wchip.grad{border-color:var(--ok); color:var(--ok);}
+  .wchip .bb{font-size:.72rem; color:var(--muted);}
+  .empty-note{color:var(--muted); font-size:.9rem; text-align:center; padding:10px 4px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== 시작 화면 ===== -->
+  <section id="start">
+    <h1>약점 도장<span class="kanji">道場</span></h1>
+    <p class="sub">틀린 낱말만 모아 다시 익히는 수련장. 약점을 하나씩 통과시켜 보세요.</p>
+
+    <div id="beltHeader"></div>
+
+    <div class="card">
+      <div class="status-grid" id="statusGrid"><!-- 수련 현황 --></div>
+      <div class="boxes" id="boxesView"><!-- 라이트너 상자 --></div>
+      <div class="pbwrap">
+        <div class="pblab"><span>숙달 진척</span><span id="pbText">0 / 0 통과</span></div>
+        <div class="pbtrack"><div class="pbfill" id="pbFill"></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="help" style="margin-bottom:8px;"><b>학년</b> 고르기 — 진단할/수련할 낱말 범위</div>
+      <div class="grade-row" id="gradeRow">
+        <button class="gbtn" data-g="0" aria-pressed="true">전체</button>
+        <button class="gbtn" data-g="3" aria-pressed="false">3학년</button>
+        <button class="gbtn" data-g="4" aria-pressed="false">4학년</button>
+        <button class="gbtn" data-g="5" aria-pressed="false">5학년</button>
+        <button class="gbtn" data-g="6" aria-pressed="false">6학년</button>
+      </div>
+    </div>
+
+    <div id="startActions">
+      <button class="btn primary" id="startBtn">수련 시작</button>
+      <p class="help center" id="startHint" style="margin:4px 0 0;"></p>
+    </div>
+
+    <div class="card hidden" id="weakListCard">
+      <div class="help"><b>수련 중인 낱말</b> <span class="bb" id="weakCount"></span></div>
+      <div class="word-list" id="weakList"></div>
+    </div>
+
+    <p class="center" style="margin-top:16px;">
+      <a class="reset" id="resetLink">수련 기록 초기화</a>
+    </p>
+  </section>
+
+  <!-- ===== 진단 안내 ===== -->
+  <section id="diagIntro" class="hidden">
+    <h1>진단 수련</h1>
+    <p class="sub">아직 약점 기록이 없네요. 먼저 몇 문제를 풀어 <b>어떤 낱말이 약한지</b> 가려낼게요. 틀린 낱말이 도장 1번 상자에 들어갑니다.</p>
+    <div class="card center">
+      <div class="big" id="diagCount">0</div>
+      <div class="help" style="margin-top:6px;">문제로 약점을 진단합니다</div>
+    </div>
+    <button class="btn primary" id="diagStartBtn">진단 시작</button>
+    <button class="btn ghost" id="diagBackBtn">뒤로</button>
+  </section>
+
+  <!-- ===== 문제 화면 ===== -->
+  <section id="quiz" class="hidden">
+    <div class="qmeta">
+      <span id="qPhase" class="tag">수련</span>
+      <span id="qCount"></span>
+    </div>
+    <div class="progress-dots" id="dots"></div>
+
+    <div class="card">
+      <p class="stem" id="qStem"></p>
+      <div class="context" id="qContext"></div>
+      <div id="optWrap"></div>
+    </div>
+
+    <div id="fbWrap"></div>
+    <button class="btn primary hidden" id="nextBtn">다음 ›</button>
+    <button class="btn ghost" id="quitBtn">수련 멈추기</button>
+  </section>
+
+  <!-- ===== 세션 요약 ===== -->
+  <section id="summary" class="hidden">
+    <h1 id="sumTitle">수련 결과</h1>
+    <div id="sumBelt"></div>
+    <div class="card">
+      <div class="status-grid" id="sumGrid"></div>
+      <div id="sumGradBlock"></div>
+      <div id="sumWeakBlock"></div>
+    </div>
+    <p class="help center" id="sumDue" style="margin:4px 0 12px;"></p>
+    <button class="btn primary" id="againBtn">이어서 수련</button>
+    <button class="btn ghost" id="homeBtn">도장으로 돌아가기</button>
+  </section>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- 데이터: context 있는 가/나/라만 ---------- */
+  var ALL = (window.VOCAB_ITEMS || []).filter(function(it){
+    return (it.type==="가"||it.type==="나"||it.type==="라")
+        && it.context && Array.isArray(it.options) && it.options.length===5
+        && it.answer>=1 && it.answer<=5;
+  });
+  var BY_ID = {};
+  ALL.forEach(function(it){ BY_ID[it.id]=it; });
+
+  var TYPE_LABEL = {"가":"낱말의 뜻","나":"문장 속 뜻","라":"비슷한 말"};
+
+  /* ---------- 라이트너 설정 ---------- */
+  // 상자 1~4. 4번 통과 시 졸업(숙달). 1번이 가장 자주 복습.
+  var TOP_BOX = 4;
+  var BOX_NAME = {1:"1번\n곧 복습", 2:"2번", 3:"3번", 4:"4번\n마지막"};
+  var DIAG_SIZE = 8;       // 진단 문항 수
+  var SESSION_SIZE = 10;   // 한 수련 세션 문항 수
+
+  /* ---------- 띠(belt) 등급: 졸업(숙달) 수 기준 ---------- */
+  var BELTS = [
+    {min:0,  icon:"⚪", name:"흰 띠",   desc:"수련을 시작했어요"},
+    {min:3,  icon:"🟡", name:"노란 띠", desc:"약점 3개를 통과했어요"},
+    {min:8,  icon:"🟢", name:"초록 띠", desc:"약점 8개를 통과했어요"},
+    {min:15, icon:"🔵", name:"파란 띠", desc:"약점 15개를 통과했어요"},
+    {min:25, icon:"🟤", name:"갈색 띠", desc:"약점 25개를 통과했어요"},
+    {min:40, icon:"⚫", name:"검은 띠", desc:"약점 40개를 통과한 사범"}
+  ];
+  function beltFor(n){ var b=BELTS[0]; for(var i=0;i<BELTS.length;i++){ if(n>=BELTS[i].min) b=BELTS[i]; } return b; }
+  function nextBelt(n){ for(var i=0;i<BELTS.length;i++){ if(n<BELTS[i].min) return BELTS[i]; } return null; }
+
+  /* ---------- 영속(localStorage) ---------- */
+  var LS_KEY = "weaknessDojo.v1";
+  function loadStore(){
+    try{
+      var s = JSON.parse(localStorage.getItem(LS_KEY));
+      if(s && typeof s==="object"){
+        if(!s.cards) s.cards={};
+        if(typeof s.graduated!=="number") s.graduated=0;
+        if(typeof s.diagnosedGrades!=="object"||!s.diagnosedGrades) s.diagnosedGrades={};
+        if(typeof s.attempts!=="number") s.attempts=0;
+        if(typeof s.correct!=="number") s.correct=0;
+        return s;
+      }
+    }catch(e){}
+    return { cards:{}, graduated:0, diagnosedGrades:{}, attempts:0, correct:0 };
+  }
+  function saveStore(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(store)); }catch(e){} }
+  var store = loadStore();
+
+  // 카드(card) = 수련 중인 한 낱말 항목.
+  //   { id, box(1~TOP_BOX), seen, lastWrong } — due는 seenSince로 단순 계산.
+  // due 규칙(세션 기반 간격): 카드가 "이번에 풀려야 하는가".
+  //   box1 = 항상 due, 그 외 = 세션 카운터가 box 간격마다 한 번. 단순·결정적.
+  function dueIntervalFor(box){ return box<=1 ? 1 : box; } // box2→2세션, box3→3, box4→4 마다
+
+  /* ---------- 상태 ---------- */
+  var grade = 0; // 0=전체
+  var session = null; // {queue:[ids], idx, phase:"diag"|"drill", results:[], answered:false}
+
+  /* ---------- DOM ---------- */
+  function $(id){ return document.getElementById(id); }
+  var elStart=$("start"), elDiag=$("diagIntro"), elQuiz=$("quiz"), elSum=$("summary");
+  function show(el){ [elStart,elDiag,elQuiz,elSum].forEach(function(s){ s.classList.add("hidden"); }); el.classList.remove("hidden"); window.scrollTo(0,0); }
+  function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];}); }
+  function toast(msg){
+    var t=$("toast"); t.innerHTML='<div class="toast">'+esc(msg)+'</div>';
+    setTimeout(function(){ t.innerHTML=""; }, 2200);
+  }
+
+  /* ---------- 도우미: 카드/풀(pool) ---------- */
+  function poolForGrade(g){
+    return ALL.filter(function(it){ return g===0 || it.grade===g; });
+  }
+  function activeCards(){
+    // 졸업하지 않은(=상자 안에 있는) 카드들
+    var out=[];
+    for(var id in store.cards){ if(store.cards.hasOwnProperty(id)){ var c=store.cards[id]; if(c && c.box>=1 && c.box<=TOP_BOX) out.push(c); } }
+    return out;
+  }
+  function activeCardsForGrade(g){
+    return activeCards().filter(function(c){ var it=BY_ID[c.id]; return it && (g===0 || it.grade===g); });
+  }
+  function dueCardsForGrade(g){
+    var seenNow = store.attempts; // 세션 카운터 대용: 누적 시도 수
+    return activeCardsForGrade(g).filter(function(c){
+      if(c.box<=1) return true;
+      var interval = dueIntervalFor(c.box);
+      // c.dueAt 도달했으면 due
+      return (typeof c.dueAt!=="number") || seenNow>=c.dueAt;
+    });
+  }
+  function boxCounts(g){
+    var counts={1:0,2:0,3:0,4:0};
+    activeCardsForGrade(g).forEach(function(c){ if(counts[c.box]!==undefined) counts[c.box]++; });
+    return counts;
+  }
+
+  /* ---------- 시작 화면 렌더 ---------- */
+  function renderStart(){
+    // 띠
+    var belt=beltFor(store.graduated), nb=nextBelt(store.graduated);
+    $("beltHeader").innerHTML =
+      '<div class="belt">'+
+        '<div class="belt-icon">'+belt.icon+'</div>'+
+        '<div><div class="belt-name">'+belt.name+'</div>'+
+        '<div class="belt-desc">'+esc(belt.desc)+(nb?(' · 다음 '+nb.name+'까지 '+(nb.min-store.graduated)+'개'):' · 최고 등급')+'</div></div>'+
+      '</div>';
+
+    // 수련 현황 카드
+    var act = activeCardsForGrade(grade);
+    var due = dueCardsForGrade(grade);
+    var accuracy = store.attempts ? Math.round(store.correct/store.attempts*100) : 0;
+    $("statusGrid").innerHTML =
+      stat(act.length, "수련 중", "brand")+
+      stat(due.length, "오늘 복습", "warn")+
+      stat(store.graduated, "통과(졸업)", "ok");
+
+    // 라이트너 상자
+    var counts=boxCounts(grade);
+    var dueSet={}; due.forEach(function(c){ dueSet[c.id]=1; });
+    var html='<div class="bx-title"><span>도장 상자 (1번=곧 복습 · 4번=마지막 관문)</span><span>정답률 '+accuracy+'%</span></div><div class="bx-row">';
+    for(var b=1;b<=TOP_BOX;b++){
+      var anyDue = act.some(function(c){ return c.box===b && dueSet[c.id]; });
+      var cls = "bx"+(counts[b]>0?" has":"")+(anyDue?" due":"");
+      html+='<div class="'+cls+'"><div class="cnt">'+counts[b]+'</div><div class="nm">'+BOX_NAME[b].replace("\n","<br>")+'</div></div>';
+    }
+    // 졸업 상자
+    var gradN = grade===0 ? store.graduated : gradGradForGrade(grade);
+    html+='<div class="bx grad"><div class="cnt">'+gradN+'</div><div class="nm">통과<br>완료</div></div>';
+    html+='</div>';
+    $("boxesView").innerHTML=html;
+
+    // 진척 막대 (수련 중 + 통과 대비 통과)
+    var totalTracked = act.length + (grade===0?store.graduated:gradN);
+    var pct = totalTracked ? Math.round((grade===0?store.graduated:gradN)/totalTracked*100) : 0;
+    $("pbFill").style.width = pct+"%";
+    $("pbText").textContent = (grade===0?store.graduated:gradN)+" / "+totalTracked+" 통과";
+
+    // 시작 버튼 힌트
+    var diagDone = !!store.diagnosedGrades[String(grade)];
+    var hint;
+    if(act.length===0 && !diagDone){
+      hint = "약점 기록이 없어요 — 진단 수련 "+DIAG_SIZE+"문제로 시작합니다.";
+    } else if(due.length>0){
+      hint = "복습할 약점 "+due.length+"개가 기다리고 있어요.";
+    } else if(act.length>0){
+      hint = "지금 복습 예정인 약점은 없어요. 새 약점을 더 찾아볼까요?";
+    } else {
+      hint = "이 학년 범위에서 진단을 다시 해 새 약점을 찾을 수 있어요.";
+    }
+    $("startHint").textContent = hint;
+    $("startBtn").textContent = (act.length===0 && !diagDone) ? "진단 수련 시작" : "수련 시작";
+
+    // 수련 중 낱말 목록
+    if(act.length>0){
+      act.sort(function(a,b){ return a.box-b.box; });
+      $("weakListCard").classList.remove("hidden");
+      $("weakCount").textContent = "("+act.length+"개)";
+      $("weakList").innerHTML = act.map(function(c){
+        var it=BY_ID[c.id];
+        return '<span class="wchip"><b>'+esc(it.word)+'</b> <span class="bb">'+c.box+'번 상자</span></span>';
+      }).join("");
+    } else {
+      $("weakListCard").classList.add("hidden");
+    }
+  }
+  function stat(v,l,cls){ return '<div class="stat"><div class="v '+(cls||"")+'">'+v+'</div><div class="l">'+l+'</div></div>'; }
+  // 학년별 졸업 수 추정: 졸업 카드도 store에 graduated 카운트만 있으므로,
+  // 학년 필터 시에는 졸업 낱말 id 목록을 별도 보관.
+  function gradGradForGrade(g){
+    if(g===0) return store.graduated;
+    var n=0; var gl=store.gradList||[];
+    gl.forEach(function(id){ var it=BY_ID[id]; if(it && it.grade===g) n++; });
+    return n;
+  }
+
+  /* ---------- 세션 구성 ---------- */
+  function buildDiagnostic(){
+    var pool = poolForGrade(grade).filter(function(it){ return !store.cards[it.id]; });
+    // 진단: 학년 범위에서 무작위 표집(난이도 다양하게)
+    pool = shuffle(pool).slice(0, DIAG_SIZE);
+    return pool.map(function(it){ return it.id; });
+  }
+  function buildDrill(){
+    // 우선순위: due(box 오름차순=급한 것 먼저) → 부족하면 새 진단 낱말 보충
+    var due = dueCardsForGrade(grade);
+    due.sort(function(a,b){
+      if(a.box!==b.box) return a.box-b.box;
+      return (a.lastWrong||0)-(b.lastWrong||0);
+    });
+    var ids = due.map(function(c){ return c.id; }).slice(0, SESSION_SIZE);
+    if(ids.length < SESSION_SIZE){
+      // 약점이 모자라면 새 낱말로 진단을 섞어 약점을 더 찾는다
+      var have={}; ids.forEach(function(i){have[i]=1;});
+      var fresh = poolForGrade(grade).filter(function(it){ return !store.cards[it.id] && !have[it.id]; });
+      fresh = shuffle(fresh).slice(0, SESSION_SIZE-ids.length);
+      ids = ids.concat(fresh.map(function(it){ return it.id; }));
+    }
+    return ids;
+  }
+  function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+
+  function startSession(phase){
+    var ids = (phase==="diag") ? buildDiagnostic() : buildDrill();
+    if(ids.length===0){
+      toast("이 범위에서 더 풀 낱말이 없어요.");
+      return;
+    }
+    session = { queue:ids, idx:0, phase:phase, results:[], answered:false };
+    show(elQuiz);
+    renderQuestion();
+  }
+
+  /* ---------- 문제 렌더 ---------- */
+  function renderQuestion(){
+    session.answered=false;
+    var it = BY_ID[session.queue[session.idx]];
+    var card = store.cards[it.id]; // 있으면 복습 중
+    // phase 태그
+    var phaseTag=$("qPhase");
+    if(session.phase==="diag"){
+      phaseTag.textContent="진단"; phaseTag.className="tag diag";
+    } else if(card){
+      phaseTag.textContent=card.box+"번 상자 복습"; phaseTag.className="tag"+(card.box<=1?" box1":"");
+    } else {
+      phaseTag.textContent="새 낱말 진단"; phaseTag.className="tag diag";
+    }
+    $("qCount").textContent = (session.idx+1)+" / "+session.queue.length;
+
+    // 진행 점
+    var dh="";
+    for(var i=0;i<session.queue.length;i++){
+      var cls="dot"+(i<session.idx?" done":(i===session.idx?" cur":""));
+      dh+='<span class="'+cls+'"></span>';
+    }
+    $("dots").innerHTML=dh;
+
+    $("qStem").textContent = it.stem || "밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.";
+    // 맥락문장: word 강조
+    var ctx = esc(it.context);
+    var w = esc(it.word);
+    if(ctx.indexOf(w)>=0){
+      ctx = ctx.replace(w, '<span class="target">'+w+'</span>');
+    }
+    $("qContext").innerHTML = ctx;
+
+    var ow=$("optWrap"); ow.innerHTML="";
+    it.options.forEach(function(opt,i){
+      var b=document.createElement("button");
+      b.className="opt"; b.type="button";
+      b.setAttribute("data-i", i+1);
+      b.innerHTML='<span class="num">'+(i+1)+'</span><span class="otext">'+esc(opt)+'</span>';
+      b.addEventListener("click", function(){ answer(i+1); });
+      ow.appendChild(b);
+    });
+
+    $("fbWrap").innerHTML="";
+    $("nextBtn").classList.add("hidden");
+  }
+
+  /* ---------- 정답 처리 + 라이트너 이동 ---------- */
+  function answer(choice){
+    if(session.answered) return;
+    session.answered=true;
+    var it = BY_ID[session.queue[session.idx]];
+    var correct = (choice===it.answer);
+
+    // 옵션 표시
+    var btns = $("optWrap").querySelectorAll(".opt");
+    btns.forEach(function(b){
+      var bi = parseInt(b.getAttribute("data-i"),10);
+      b.setAttribute("disabled","");
+      if(bi===it.answer){ b.classList.add("correct"); b.insertAdjacentHTML("beforeend",'<span class="mark">O</span>'); }
+      else if(bi===choice){ b.classList.add("wrong"); b.insertAdjacentHTML("beforeend",'<span class="mark">X</span>'); }
+    });
+
+    // 통계
+    store.attempts++; if(correct) store.correct++;
+
+    // 라이트너 갱신
+    var moveText = applyLeitner(it.id, correct);
+
+    session.results.push({ id:it.id, correct:correct, move:moveText });
+    saveStore();
+
+    // 피드백 배너
+    var ansText = it.options[it.answer-1];
+    var fb;
+    if(correct){
+      fb = '<div class="fb ok"><div class="head"><span class="icon" aria-hidden="true">⭕</span><span>맞았어요 (정답 O)</span></div>'+
+           '<div class="move">'+moveText+'</div></div>';
+    } else {
+      var typeNote = TYPE_LABEL[it.type] || "뜻";
+      fb = '<div class="fb no"><div class="head"><span class="icon" aria-hidden="true">❌</span><span>틀렸어요 (정답 X)</span></div>'+
+           '<div class="why">‘'+esc(it.word)+'’의 알맞은 답은 <b>“'+esc(ansText)+'”</b> 예요.</div>'+
+           '<div class="move">왜: 이 문제는 <b>'+typeNote+'</b>을 묻는 문제예요. 밑줄 친 낱말을 문장 속에서 다시 떠올려 보세요. '+moveText+'</div></div>';
+    }
+    $("fbWrap").innerHTML=fb;
+    $("nextBtn").classList.remove("hidden");
+    $("nextBtn").focus();
+  }
+
+  // 라이트너 상자 이동. 반환: 사람이 읽을 이동 설명.
+  function applyLeitner(id, correct){
+    var c = store.cards[id];
+    if(!c){
+      // 아직 카드 없음(진단/새 낱말)
+      if(correct){
+        // 진단에서 맞힘 → 약점 아님, 카드 만들지 않음
+        return "이미 잘 알고 있어요 — 도장에 넣지 않을게요. 👍";
+      } else {
+        // 틀림 → 1번 상자 진입
+        store.cards[id] = { id:id, box:1, lastWrong:store.attempts, dueAt:store.attempts+dueIntervalFor(1) };
+        return "약점으로 <b>1번 상자</b>에 넣었어요. 곧 다시 만나요.";
+      }
+    }
+    // 복습 중 카드
+    if(correct){
+      if(c.box>=TOP_BOX){
+        // 졸업
+        delete store.cards[id];
+        store.graduated++;
+        if(!store.gradList) store.gradList=[];
+        if(store.gradList.indexOf(id)<0) store.gradList.push(id);
+        return "마지막 관문 통과! <b>수련 완료(졸업)</b> 🎉";
+      } else {
+        c.box++;
+        c.dueAt = store.attempts + dueIntervalFor(c.box);
+        return "승급 → <b>"+c.box+"번 상자</b> (다음엔 더 뜸하게 복습)";
+      }
+    } else {
+      if(c.box>1){
+        c.box=1;
+        c.lastWrong=store.attempts;
+        c.dueAt=store.attempts+dueIntervalFor(1);
+        return "다시 <b>1번 상자</b>로 — 곧 또 만나서 익혀요.";
+      } else {
+        c.lastWrong=store.attempts;
+        c.dueAt=store.attempts+dueIntervalFor(1);
+        return "<b>1번 상자</b>에 그대로 — 곧 다시 도전!";
+      }
+    }
+  }
+
+  /* ---------- 다음 / 종료 ---------- */
+  function nextQuestion(){
+    if(session.idx < session.queue.length-1){
+      session.idx++;
+      renderQuestion();
+    } else {
+      endSession();
+    }
+  }
+
+  function endSession(){
+    var res = session ? session.results : [];
+    var n = res.length, nc = res.filter(function(r){return r.correct;}).length;
+    var grads = res.filter(function(r){ return r.move && r.move.indexOf("졸업")>=0; }).length;
+    var newWeak = res.filter(function(r){ return r.move && r.move.indexOf("1번 상자</b>에 넣었")>=0; }).length;
+
+    // 진단 완료 표시
+    if(session && session.phase==="diag"){ store.diagnosedGrades[String(grade)]=true; saveStore(); }
+    else { store.diagnosedGrades[String(grade)]=true; saveStore(); }
+
+    // 요약 띠
+    var belt=beltFor(store.graduated);
+    $("sumBelt").innerHTML =
+      '<div class="belt"><div class="belt-icon">'+belt.icon+'</div>'+
+      '<div><div class="belt-name">'+belt.name+'</div><div class="belt-desc">'+esc(belt.desc)+'</div></div></div>';
+
+    $("sumTitle").textContent = (session && session.phase==="diag") ? "진단 결과" : "수련 결과";
+    $("sumGrid").innerHTML =
+      stat(n, "푼 문제", "brand")+
+      stat(nc, "맞힘", "ok")+
+      stat(grads, "통과(졸업)", "warn");
+
+    // 졸업 축하 / 새 약점 안내
+    var gb="";
+    if(grads>0){ gb += '<div class="fb ok" style="margin-top:6px;"><div class="head"><span class="icon">🎉</span><span>약점 '+grads+'개를 끝까지 통과시켰어요!</span></div></div>'; }
+    if(newWeak>0){ gb += '<div class="fb no" style="margin-top:6px;"><div class="head"><span class="icon">🎯</span><span>새로 찾은 약점 '+newWeak+'개 — 도장 1번 상자에 넣었어요.</span></div></div>'; }
+    $("sumGradBlock").innerHTML=gb;
+
+    // 이번에 틀린/넣은 낱말 요약
+    var wrong = res.filter(function(r){ return !r.correct; });
+    if(wrong.length){
+      var wl = wrong.map(function(r){ var it=BY_ID[r.id]; return '<span class="wchip"><b>'+esc(it.word)+'</b> <span class="bb">'+esc(it.options[it.answer-1])+'</span></span>'; }).join("");
+      $("sumWeakBlock").innerHTML = '<div class="help" style="margin:10px 0 4px;"><b>다시 익힐 낱말</b></div><div class="word-list">'+wl+'</div>';
+    } else {
+      $("sumWeakBlock").innerHTML = '<p class="empty-note">이번엔 모두 맞혔어요. 멋진 수련이에요! 💪</p>';
+    }
+
+    // 다음 복습 안내
+    var due = dueCardsForGrade(grade);
+    var act = activeCardsForGrade(grade);
+    if(due.length>0) $("sumDue").textContent = "아직 복습할 약점 "+due.length+"개가 남아 있어요.";
+    else if(act.length>0) $("sumDue").textContent = "지금 당장 복습할 약점은 없어요. 새 약점을 더 찾아봐도 좋아요.";
+    else $("sumDue").textContent = "수련 중인 약점이 없어요. 진단으로 새 약점을 찾아보세요.";
+
+    // 이어서 버튼 라벨
+    $("againBtn").textContent = (act.length>0 || due.length>0) ? "이어서 수련" : "새 약점 찾기(진단)";
+
+    session=null;
+    show(elSum);
+  }
+
+  /* ---------- 이벤트 ---------- */
+  $("gradeRow").addEventListener("click", function(e){
+    var b=e.target.closest(".gbtn"); if(!b) return;
+    grade = parseInt(b.getAttribute("data-g"),10)||0;
+    Array.prototype.forEach.call(this.querySelectorAll(".gbtn"), function(x){
+      x.setAttribute("aria-pressed", x===b ? "true":"false");
+    });
+    renderStart();
+  });
+
+  $("startBtn").addEventListener("click", function(){
+    var act = activeCardsForGrade(grade);
+    var diagDone = !!store.diagnosedGrades[String(grade)];
+    if(act.length===0 && !diagDone){
+      // 첫 실행 — 진단 안내
+      $("diagCount").textContent = DIAG_SIZE;
+      show(elDiag);
+    } else {
+      startSession("drill");
+    }
+  });
+
+  $("diagStartBtn").addEventListener("click", function(){ startSession("diag"); });
+  $("diagBackBtn").addEventListener("click", function(){ renderStart(); show(elStart); });
+
+  $("nextBtn").addEventListener("click", nextQuestion);
+  $("quitBtn").addEventListener("click", function(){ if(session) endSession(); else { renderStart(); show(elStart);} });
+
+  $("againBtn").addEventListener("click", function(){
+    var act = activeCardsForGrade(grade);
+    var due = dueCardsForGrade(grade);
+    if(act.length>0 || due.length>0) startSession("drill");
+    else startSession("diag");
+  });
+  $("homeBtn").addEventListener("click", function(){ renderStart(); show(elStart); });
+
+  $("resetLink").addEventListener("click", function(){
+    if(confirm("도장 수련 기록을 모두 지울까요? (상자·졸업·진척이 사라져요)")){
+      store = { cards:{}, graduated:0, diagnosedGrades:{}, attempts:0, correct:0, gradList:[] };
+      saveStore();
+      grade=0;
+      Array.prototype.forEach.call($("gradeRow").querySelectorAll(".gbtn"), function(x){
+        x.setAttribute("aria-pressed", x.getAttribute("data-g")==="0" ? "true":"false");
+      });
+      renderStart();
+      toast("수련 기록을 초기화했어요.");
+    }
+  });
+
+  // 키보드: 1~5 답 선택, Enter/Space 다음
+  document.addEventListener("keydown", function(e){
+    if(elQuiz.classList.contains("hidden")) return;
+    if(e.key>="1" && e.key<="5"){
+      if(!session.answered){ answer(parseInt(e.key,10)); e.preventDefault(); }
+    } else if(e.key==="Enter" || e.key===" "){
+      if(session.answered && !$("nextBtn").classList.contains("hidden")){ nextQuestion(); e.preventDefault(); }
+    }
+  });
+
+  /* ---------- 데이터 없을 때 ---------- */
+  if(ALL.length===0){
+    elStart.innerHTML = '<h1>약점 도장</h1><p class="sub">문항 데이터를 불러오지 못했어요. <code>../../data/items.js</code>가 있는지 확인해 주세요.</p>';
+  } else {
+    renderStart();
+  }
+})();
+</script>
+</body>
+</html>

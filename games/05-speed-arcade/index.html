@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<!--
+  게임명: 스피드 낱말 (Speed Word Arcade)
+  전경 동기 레버: 외적 보상 / 도전 (Player) — 점수·콤보·타이머 압박
+  사용 문항유형: 가(뜻풀이)·나(맥락의미)·라(유의어) — context 맥락문장 + 뜻/유의어 보기
+  match/cultivate 처리: 이 게임은 과잉정당화(over-justification) 실험 테스트베드.
+    점수 모드(MATCH)=보상 전면 / 키우기 모드(CULTIVATE)=점수 축소 + 낱말 쓰임 정보·자율 선택 제공.
+    같은 플레이 루프에서 토글 하나로 보상-중심 ↔ 정보/유용성-중심 프레이밍을 전환해 대비를 드러낸다.
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>스피드 낱말</title>
+<style>
+  :root{
+    --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+    --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+    --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+    --r:16px; --pad:18px;
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--text); font-family:var(--font);
+    min-height:100vh; line-height:1.5;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap{max-width:520px; margin:0 auto; padding:14px 14px 28px;}
+  h1{font-size:1.5rem; margin:0; letter-spacing:-.5px;}
+  .tag{font-size:.78rem; color:var(--muted);}
+  button{font-family:inherit; cursor:pointer; border:none; color:inherit;}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:var(--pad);}
+
+  /* ---------- 상단 바 ---------- */
+  .topbar{display:flex; align-items:center; gap:10px; margin-bottom:12px;}
+  .topbar h1{flex:1;}
+  .mode-toggle{
+    display:flex; align-items:center; gap:0; background:var(--surface2);
+    border:1px solid var(--line); border-radius:999px; padding:4px; font-size:.82rem; font-weight:700;
+  }
+  .mode-toggle button{
+    border-radius:999px; padding:8px 12px; min-height:44px; background:transparent; color:var(--muted);
+    transition:background .18s, color .18s; white-space:nowrap;
+  }
+  .mode-toggle button.active{color:#fff;}
+  .mode-toggle button.active.match{background:linear-gradient(135deg,var(--brand2),var(--brand));}
+  .mode-toggle button.active.cultivate{background:linear-gradient(135deg,var(--ok),#2fae77);}
+
+  .mode-note{
+    font-size:.84rem; color:var(--muted); background:var(--surface2);
+    border:1px dashed var(--line); border-radius:12px; padding:10px 12px; margin-bottom:12px;
+  }
+  .mode-note b{color:var(--text);}
+
+  /* ---------- HUD ---------- */
+  .hud{display:flex; gap:10px; margin-bottom:12px;}
+  .hud .stat{flex:1; text-align:center; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 6px;}
+  .hud .stat .label{font-size:.72rem; color:var(--muted); letter-spacing:.3px;}
+  .hud .stat .val{font-size:1.5rem; font-weight:800; letter-spacing:-.5px; transition:transform .12s;}
+  #scoreStat{transition:opacity .25s, filter .25s;}
+  /* 키우기 모드: 점수 축소/흐림 */
+  body.cultivate #scoreStat .val{font-size:1rem; opacity:.5; filter:blur(.4px);}
+  body.cultivate #scoreStat .label{opacity:.6;}
+  .val.pop{transform:scale(1.35);}
+  #comboStat .val{color:var(--warn);}
+  .combo-flash{animation:flash .4s ease;}
+  @keyframes flash{0%{transform:scale(1);}40%{transform:scale(1.5); color:#fff;}100%{transform:scale(1);}}
+
+  /* ---------- 타이머 ---------- */
+  .timer-wrap{height:12px; background:var(--surface2); border-radius:999px; overflow:hidden; margin-bottom:14px; border:1px solid var(--line);}
+  .timer-bar{height:100%; width:100%; background:linear-gradient(90deg,var(--ok),var(--warn)); transition:width .1s linear, background .2s;}
+  .timer-bar.low{background:linear-gradient(90deg,var(--warn),var(--no));}
+
+  /* ---------- 문제 영역 ---------- */
+  .qtype{font-size:.78rem; color:var(--brand); font-weight:700; margin-bottom:6px;}
+  .stem{font-size:.92rem; color:var(--muted); margin-bottom:10px;}
+  .context{font-size:1.4rem; font-weight:700; line-height:1.45; margin-bottom:18px; letter-spacing:-.3px;}
+  .context mark{
+    background:linear-gradient(transparent 55%, rgba(124,92,255,.55) 55%);
+    color:var(--text); padding:0 2px; border-radius:3px; font-weight:800;
+  }
+  .options{display:flex; flex-direction:column; gap:10px;}
+  .opt{
+    display:flex; align-items:center; gap:12px; width:100%; text-align:left;
+    background:var(--surface2); border:1px solid var(--line); border-radius:14px;
+    padding:14px 14px; min-height:54px; font-size:1.08rem; font-weight:600;
+    transition:transform .08s, border-color .15s, background .15s;
+  }
+  .opt:active{transform:scale(.98);}
+  .opt .num{
+    flex:none; width:30px; height:30px; border-radius:8px; background:var(--surface);
+    border:1px solid var(--line); display:grid; place-items:center; font-size:.95rem; font-weight:800; color:var(--muted);
+  }
+  .opt.correct{border-color:var(--ok); background:rgba(62,207,142,.16);}
+  .opt.wrong{border-color:var(--no); background:rgba(255,107,107,.16);}
+  .opt.dim{opacity:.45;}
+  .opt[disabled]{cursor:default;}
+
+  /* ---------- 피드백 ---------- */
+  .feedback{margin-top:14px; border-radius:14px; padding:14px; display:none; animation:rise .25s ease;}
+  .feedback.show{display:block;}
+  .feedback.ok{background:rgba(62,207,142,.12); border:1px solid var(--ok);}
+  .feedback.no{background:rgba(255,107,107,.12); border:1px solid var(--no);}
+  .feedback .fbhead{display:flex; align-items:center; gap:10px; font-size:1.15rem; font-weight:800;}
+  .feedback .icon{font-size:1.5rem;}
+  .feedback .meaning{margin-top:6px; font-size:.98rem; color:var(--text);}
+  .feedback .meaning b{color:var(--ok);}
+  .feedback .gain{margin-top:6px; font-size:.9rem; color:var(--warn); font-weight:700;}
+  .feedback .usage{margin-top:8px; font-size:.95rem; color:var(--text); background:rgba(91,140,255,.12); border-left:3px solid var(--brand); padding:8px 10px; border-radius:8px;}
+  body.cultivate .feedback .gain{display:none;} /* 키우기 모드에선 점수 획득 강조 숨김 */
+  @keyframes rise{from{transform:translateY(8px); opacity:0;}to{transform:translateY(0); opacity:1;}}
+
+  .next-btn{
+    margin-top:12px; width:100%; min-height:50px; border-radius:14px; font-size:1.05rem; font-weight:800;
+    background:linear-gradient(135deg,var(--brand),var(--brand2)); color:#fff;
+  }
+
+  /* ---------- 자율(키우기): 다음 주제 고르기 ---------- */
+  .autonomy{margin-top:12px; display:none;}
+  body.cultivate .autonomy.show{display:block;}
+  .autonomy .q{font-size:.9rem; color:var(--muted); margin-bottom:8px;}
+  .autonomy .picks{display:flex; gap:8px; flex-wrap:wrap;}
+  .autonomy .picks button{
+    flex:1; min-width:90px; min-height:46px; border-radius:12px; background:var(--surface2);
+    border:1px solid var(--line); font-weight:700; color:var(--text);
+  }
+  .autonomy .picks button:active{transform:scale(.97);}
+
+  /* ---------- 설정/시작 화면 ---------- */
+  .setup{margin-bottom:14px;}
+  .row{display:flex; align-items:center; gap:10px; margin:10px 0; flex-wrap:wrap;}
+  .row .lbl{font-size:.9rem; color:var(--muted); min-width:74px;}
+  .chips{display:flex; gap:6px; flex-wrap:wrap;}
+  .chip{
+    padding:9px 13px; min-height:44px; border-radius:999px; background:var(--surface2);
+    border:1px solid var(--line); font-weight:700; font-size:.92rem; color:var(--muted);
+  }
+  .chip.on{background:var(--brand); border-color:var(--brand); color:#fff;}
+  .start-btn{
+    width:100%; min-height:56px; border-radius:16px; font-size:1.2rem; font-weight:800; margin-top:8px;
+    background:linear-gradient(135deg,var(--brand2),var(--brand)); color:#fff;
+  }
+  .daily{
+    margin-top:10px; font-size:.86rem; color:var(--warn); background:rgba(255,204,102,.1);
+    border:1px solid rgba(255,204,102,.4); border-radius:12px; padding:10px 12px;
+  }
+  .best{font-size:.84rem; color:var(--muted); margin-top:10px; display:flex; justify-content:space-between;}
+  .best b{color:var(--text);}
+
+  /* ---------- 결과 화면 ---------- */
+  .result{text-align:center; display:none;}
+  .result.show{display:block;}
+  .result .big{font-size:2.6rem; font-weight:900; letter-spacing:-1px; margin:6px 0;}
+  body.cultivate .result .big{font-size:1.4rem; opacity:.55;}
+  .result .sub{color:var(--muted); margin-bottom:6px;}
+  .result .grid{display:flex; gap:10px; margin:14px 0;}
+  .result .grid .stat{flex:1; background:var(--surface2); border:1px solid var(--line); border-radius:12px; padding:12px 6px;}
+  .result .grid .stat .v{font-size:1.4rem; font-weight:800;}
+  .result .grid .stat .k{font-size:.74rem; color:var(--muted);}
+  .result .newrec{color:var(--warn); font-weight:800; margin:8px 0;}
+  .result .cultivate-recap{display:none; text-align:left; background:var(--surface2); border-radius:12px; padding:12px; margin:12px 0; font-size:.92rem;}
+  body.cultivate .result .cultivate-recap{display:block;}
+  body.cultivate .result .grid{opacity:.8;}
+
+  .hide{display:none !important;}
+  .sr{position:absolute; left:-9999px;}
+  footer{margin-top:18px; text-align:center; font-size:.74rem; color:var(--muted);}
+</style>
+</head>
+<body class="match">
+<div class="wrap">
+
+  <div class="topbar">
+    <h1>스피드 낱말</h1>
+    <div class="mode-toggle" role="group" aria-label="모드 선택">
+      <button id="btnMatch" class="active match" aria-pressed="true">점수 모드</button>
+      <button id="btnCultivate" class="cultivate" aria-pressed="false">키우기 모드</button>
+    </div>
+  </div>
+
+  <p class="mode-note" id="modeNote"></p>
+
+  <!-- ============ 시작 화면 ============ -->
+  <section id="setup" class="card setup">
+    <div class="row">
+      <span class="lbl">학년</span>
+      <div class="chips" id="gradeChips">
+        <button class="chip on" data-grade="all">전체</button>
+        <button class="chip" data-grade="3">3학년</button>
+        <button class="chip" data-grade="4">4학년</button>
+        <button class="chip" data-grade="5">5학년</button>
+        <button class="chip" data-grade="6">6학년</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="lbl">제한시간</span>
+      <div class="chips" id="timeChips">
+        <button class="chip" data-time="8">8초</button>
+        <button class="chip on" data-time="10">10초</button>
+        <button class="chip" data-time="14">14초</button>
+        <button class="chip" data-time="0">없음</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="lbl">문항 수</span>
+      <div class="chips" id="lenChips">
+        <button class="chip" data-len="5">5개</button>
+        <button class="chip on" data-len="10">10개</button>
+        <button class="chip" data-len="15">15개</button>
+      </div>
+    </div>
+
+    <div class="daily" id="dailyBox"></div>
+
+    <button class="start-btn" id="startBtn">▶ 게임 시작</button>
+    <button class="start-btn" id="dailyBtn" style="margin-top:8px; background:linear-gradient(135deg,var(--warn),#e0a93f); color:#1a1200;">★ 오늘의 일일 챌린지</button>
+
+    <div class="best">
+      <span>최고 점수 <b id="bestScore">0</b></span>
+      <span>최고 콤보 <b id="bestComboLbl">0</b></span>
+    </div>
+  </section>
+
+  <!-- ============ 플레이 화면 ============ -->
+  <section id="play" class="hide">
+    <div class="hud">
+      <div class="stat" id="scoreStat"><div class="label">점수</div><div class="val" id="scoreVal">0</div></div>
+      <div class="stat" id="comboStat"><div class="label">콤보</div><div class="val" id="comboVal">0</div></div>
+      <div class="stat"><div class="label">문항</div><div class="val" id="progVal">1/10</div></div>
+    </div>
+
+    <div class="timer-wrap" id="timerWrap"><div class="timer-bar" id="timerBar"></div></div>
+
+    <div class="card">
+      <div class="qtype" id="qType">유형</div>
+      <div class="stem" id="qStem"></div>
+      <div class="context" id="qContext"></div>
+      <div class="options" id="qOptions"></div>
+
+      <div class="feedback" id="feedback" role="status" aria-live="polite"></div>
+
+      <div class="autonomy" id="autonomy">
+        <div class="q">잘했어요! 다음엔 어떤 낱말을 더 만나 볼까요?</div>
+        <div class="picks">
+          <button data-pick="easy">조금 쉬운 낱말</button>
+          <button data-pick="similar">비슷한 낱말</button>
+          <button data-pick="hard">도전 낱말</button>
+        </div>
+      </div>
+
+      <button class="next-btn hide" id="nextBtn">다음 →</button>
+    </div>
+  </section>
+
+  <!-- ============ 결과 화면 ============ -->
+  <section id="result" class="result card">
+    <div class="sub">게임 끝!</div>
+    <div class="big" id="resScore">0</div>
+    <div class="newrec hide" id="resNewRec">🏆 새 최고 점수!</div>
+    <div class="grid">
+      <div class="stat"><div class="v" id="resCorrect">0/0</div><div class="k">맞힌 문항</div></div>
+      <div class="stat"><div class="v" id="resCombo">0</div><div class="k">최고 콤보</div></div>
+      <div class="stat"><div class="v" id="resAcc">0%</div><div class="k">정답률</div></div>
+    </div>
+    <div class="cultivate-recap" id="cultivateRecap"></div>
+    <button class="start-btn" id="againBtn">다시 하기</button>
+  </section>
+
+  <footer>
+    초등 어휘 학습 연구용 프로토타입 · 점수 모드↔키우기 모드는 과잉정당화 비교 실험입니다.
+  </footer>
+</div>
+
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ===================== 상수 / 상태 ===================== */
+  var FAST_TYPES = {"가":true, "나":true, "라":true}; // context 있는 빠른 인지 유형만
+  var LS = {
+    bestScore: "speedword_best_score",
+    bestCombo: "speedword_best_combo",
+    lastMode:  "speedword_last_mode"
+  };
+  var TYPE_NAME = {"가":"뜻풀이", "나":"맥락 의미", "라":"유의어"};
+
+  var ALL = (window.VOCAB_ITEMS || []).filter(function(it){
+    return FAST_TYPES[it.type] && it.context && Array.isArray(it.options) && it.options.length === 5;
+  });
+
+  var state = {
+    mode: "match",          // "match" | "cultivate"
+    grade: "all",
+    timeLimit: 10,          // 초, 0 = 없음
+    quizLen: 10,
+    daily: false,
+    queue: [],
+    idx: 0,
+    score: 0,
+    combo: 0,
+    bestComboThisRun: 0,
+    correctCount: 0,
+    answered: false,
+    timer: null,
+    timeLeft: 0,
+    usageLines: []          // 키우기 모드 회상용
+  };
+
+  /* ===================== 유틸 ===================== */
+  function $(id){ return document.getElementById(id); }
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+
+  // 결정적 시드 RNG (mulberry32) — 일일 챌린지용
+  function mulberry32(seed){
+    return function(){
+      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function todaySeed(){
+    var d = new Date();
+    return d.getFullYear()*10000 + (d.getMonth()+1)*100 + d.getDate();
+  }
+  function todayLabel(){
+    var d = new Date();
+    return (d.getMonth()+1) + "월 " + d.getDate() + "일";
+  }
+
+  // Fisher-Yates, 선택적 rng
+  function shuffle(arr, rng){
+    rng = rng || Math.random;
+    var a = arr.slice();
+    for(var i=a.length-1; i>0; i--){
+      var j = Math.floor(rng()*(i+1));
+      var t=a[i]; a[i]=a[j]; a[j]=t;
+    }
+    return a;
+  }
+
+  function poolFor(grade){
+    if(grade === "all") return ALL;
+    var g = parseInt(grade,10);
+    return ALL.filter(function(it){ return it.grade === g; });
+  }
+
+  // context 안에서 word(또는 어간 변형)를 강조 표시. 안전하게 텍스트로 처리.
+  function highlightContext(item){
+    var ctx = item.context || "";
+    var word = item.word || "";
+    var frag = document.createElement("span");
+
+    var idx = ctx.indexOf(word);
+    var hitStart = -1, hitLen = 0;
+    if(idx >= 0){
+      hitStart = idx; hitLen = word.length;
+    } else if(word.length >= 2){
+      // 용언 활용 등으로 정확히 안 맞을 때: 어간(앞 2~n글자) 최장 일치 시도
+      for(var L = word.length; L >= 2; L--){
+        var stem = word.slice(0, L);
+        var p = ctx.indexOf(stem);
+        if(p >= 0){ hitStart = p; hitLen = stem.length; break; }
+      }
+    }
+    if(hitStart < 0){
+      frag.textContent = ctx;
+      return frag;
+    }
+    frag.appendChild(document.createTextNode(ctx.slice(0, hitStart)));
+    var mark = document.createElement("mark");
+    mark.textContent = ctx.slice(hitStart, hitStart + hitLen);
+    frag.appendChild(mark);
+    frag.appendChild(document.createTextNode(ctx.slice(hitStart + hitLen)));
+    return frag;
+  }
+
+  // context에서 짧은 쓰임 힌트 도출 (키우기 모드 정보 피드백)
+  function usageHint(item){
+    var ctx = (item.context || "").trim().replace(/\s+/g," ");
+    return "이 낱말은 실제로 “" + ctx + "” 같은 곳에 쓰여요.";
+  }
+
+  /* ===================== 점수 ===================== */
+  // 빠를수록·콤보 길수록 가점. 시간제한 없으면 속도 보너스 고정.
+  function scoreForAnswer(){
+    var base = 100;
+    var speedBonus;
+    if(state.timeLimit > 0){
+      speedBonus = Math.round(100 * (state.timeLeft / state.timeLimit)); // 0~100
+    } else {
+      speedBonus = 50;
+    }
+    var comboMult = 1 + Math.min(state.combo, 9) * 0.1; // 콤보 1당 +10%, 최대 ×2.0 부근
+    return Math.round((base + speedBonus) * comboMult);
+  }
+
+  /* ===================== 모드 토글 ===================== */
+  var MODE_NOTE = {
+    match: "<b>점수 모드</b> — 점수·콤보·타이머가 전면에 있어요. 빠르고 연속으로 맞힐수록 점수가 커집니다. (보상 중심)",
+    cultivate: "<b>키우기 모드</b> — 점수는 작아지고, 맞힐 때마다 그 낱말이 <b>실제로 어디에 쓰이는지</b> 알려줘요. 가끔 다음에 만날 낱말도 직접 고를 수 있어요. (정보·자율 중심)"
+  };
+  function setMode(m){
+    state.mode = m;
+    document.body.classList.toggle("cultivate", m === "cultivate");
+    document.body.classList.toggle("match", m === "match");
+    $("btnMatch").classList.toggle("active", m==="match");
+    $("btnCultivate").classList.toggle("active", m==="cultivate");
+    $("btnMatch").setAttribute("aria-pressed", m==="match");
+    $("btnCultivate").setAttribute("aria-pressed", m==="cultivate");
+    $("modeNote").innerHTML = MODE_NOTE[m];
+    try{ localStorage.setItem(LS.lastMode, m); }catch(e){}
+  }
+
+  /* ===================== 화면 전환 ===================== */
+  function show(name){
+    $("setup").classList.toggle("hide", name!=="setup");
+    $("play").classList.toggle("hide", name!=="play");
+    $("result").classList.toggle("show", name==="result");
+    if(name!=="result") $("result").classList.remove("show");
+  }
+
+  /* ===================== 게임 시작 ===================== */
+  function buildQueue(){
+    var pool = poolFor(state.grade);
+    if(pool.length === 0) pool = ALL;
+    var rng = state.daily ? mulberry32(todaySeed()) : Math.random;
+    var shuffled = shuffle(pool, rng);
+    var n = Math.min(state.quizLen, shuffled.length);
+    return shuffled.slice(0, n);
+  }
+
+  function startGame(daily){
+    state.daily = !!daily;
+    if(daily){
+      // 일일 챌린지: 전체 학년, 표준 설정 고정
+      state.grade = "all"; state.timeLimit = 10; state.quizLen = 10;
+    }
+    state.queue = buildQueue();
+    state.idx = 0;
+    state.score = 0;
+    state.combo = 0;
+    state.bestComboThisRun = 0;
+    state.correctCount = 0;
+    state.usageLines = [];
+    updateHud(false);
+    show("play");
+    renderQuestion();
+  }
+
+  /* ===================== HUD ===================== */
+  function updateHud(animateScore){
+    $("scoreVal").textContent = state.score;
+    $("comboVal").textContent = state.combo + (state.combo>=2 ? "×"+(1+Math.min(state.combo,9)*0.1).toFixed(1) : "");
+    $("progVal").textContent = (state.idx+1) + "/" + state.queue.length;
+    if(animateScore){
+      var sv = $("scoreVal"); sv.classList.remove("pop"); void sv.offsetWidth; sv.classList.add("pop");
+    }
+  }
+
+  /* ===================== 문항 렌더 ===================== */
+  function renderQuestion(){
+    state.answered = false;
+    var item = state.queue[state.idx];
+
+    $("qType").textContent = "유형 · " + (TYPE_NAME[item.type] || item.type_name || item.type);
+    $("qStem").textContent = item.stem || "밑줄 친 낱말에 알맞은 것을 고르세요.";
+
+    var ctxEl = $("qContext");
+    ctxEl.innerHTML = "";
+    ctxEl.appendChild(highlightContext(item));
+
+    var box = $("qOptions");
+    box.innerHTML = "";
+    item.options.forEach(function(opt, i){
+      var b = document.createElement("button");
+      b.className = "opt";
+      b.setAttribute("data-i", i+1);
+      var num = document.createElement("span"); num.className="num"; num.textContent = (i+1);
+      var txt = document.createElement("span"); txt.textContent = opt;
+      b.appendChild(num); b.appendChild(txt);
+      b.addEventListener("click", function(){ answer(i+1); });
+      box.appendChild(b);
+    });
+
+    $("feedback").className = "feedback";
+    $("feedback").innerHTML = "";
+    $("autonomy").classList.remove("show");
+    $("nextBtn").classList.add("hide");
+
+    updateHud(false);
+    startTimer();
+  }
+
+  /* ===================== 타이머 ===================== */
+  function startTimer(){
+    stopTimer();
+    var bar = $("timerBar");
+    if(state.timeLimit <= 0){
+      $("timerWrap").classList.add("hide");
+      return;
+    }
+    $("timerWrap").classList.remove("hide");
+    state.timeLeft = state.timeLimit;
+    bar.classList.remove("low");
+    bar.style.width = "100%";
+    var startT = Date.now();
+    state.timer = setInterval(function(){
+      var elapsed = (Date.now() - startT)/1000;
+      state.timeLeft = clamp(state.timeLimit - elapsed, 0, state.timeLimit);
+      var pct = (state.timeLeft / state.timeLimit) * 100;
+      bar.style.width = pct + "%";
+      if(pct <= 33) bar.classList.add("low");
+      if(state.timeLeft <= 0){
+        stopTimer();
+        if(!state.answered) answer(0); // 시간 초과 = 오답(미응답)
+      }
+    }, 100);
+  }
+  function stopTimer(){
+    if(state.timer){ clearInterval(state.timer); state.timer = null; }
+  }
+
+  /* ===================== 채점 ===================== */
+  function answer(choice){ // choice: 1~5, 0 = 시간초과
+    if(state.answered) return;
+    state.answered = true;
+    stopTimer();
+
+    var item = state.queue[state.idx];
+    var correct = (choice === item.answer);
+    var opts = $("qOptions").querySelectorAll(".opt");
+
+    opts.forEach(function(b){
+      var i = parseInt(b.getAttribute("data-i"),10);
+      b.setAttribute("disabled","");
+      if(i === item.answer) b.classList.add("correct");
+      else if(i === choice) b.classList.add("wrong");
+      else b.classList.add("dim");
+    });
+
+    var gain = 0;
+    if(correct){
+      state.combo += 1;
+      state.bestComboThisRun = Math.max(state.bestComboThisRun, state.combo);
+      gain = scoreForAnswer();
+      state.score += gain;
+      state.correctCount += 1;
+      var cv = $("comboVal");
+      cv.classList.remove("combo-flash"); void cv.offsetWidth; cv.classList.add("combo-flash");
+    } else {
+      state.combo = 0;
+    }
+    updateHud(correct);
+    renderFeedback(item, correct, choice, gain);
+  }
+
+  function renderFeedback(item, correct, choice, gain){
+    var fb = $("feedback");
+    fb.className = "feedback show " + (correct ? "ok" : "no");
+    var meaningText = item.options[item.answer - 1];
+
+    var html = "";
+    html += '<div class="fbhead"><span class="icon" aria-hidden="true">' + (correct ? "✅" : "❌") + '</span>'
+          + '<span>' + (correct ? "정답!" : (choice===0 ? "시간 초과예요" : "아쉬워요")) + '</span></div>';
+
+    // 정답 의미는 두 모드 모두 짧게 노출 (정보적 피드백)
+    html += '<div class="meaning">정답: <b>' + escapeHtml(meaningText) + '</b></div>';
+
+    if(correct){
+      // 점수 모드 전용: 획득 점수 강조 (cultivate에선 CSS로 숨김)
+      var comboMult = (1 + Math.min(state.combo-1<0?0:state.combo,9)*0.1);
+      html += '<div class="gain">+' + gain + '점'
+            + (state.combo >= 2 ? '  ·  '+state.combo+' 콤보!' : '') + '</div>';
+    } else {
+      html += '<div class="meaning" style="color:var(--muted)">괜찮아요. 다음 낱말에서 다시 도전해요.</div>';
+    }
+
+    // 키우기 모드 전용: 쓰임 정보 라인 (정답일 때)
+    if(state.mode === "cultivate" && correct){
+      var u = usageHint(item);
+      html += '<div class="usage">💡 ' + escapeHtml(u) + '</div>';
+      state.usageLines.push(item.word + " — " + (item.context||""));
+    }
+    fb.innerHTML = html;
+
+    // 다음으로: 키우기 모드는 가끔 자율 선택, 아니면 다음 버튼
+    var isLast = (state.idx >= state.queue.length - 1);
+    var offerAutonomy = (state.mode === "cultivate" && correct && !isLast && (state.idx % 3 === 1));
+    if(offerAutonomy){
+      $("autonomy").classList.add("show");
+      $("nextBtn").classList.add("hide");
+    } else {
+      $("nextBtn").textContent = isLast ? "결과 보기 →" : "다음 →";
+      $("nextBtn").classList.remove("hide");
+      $("nextBtn").focus();
+    }
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c];
+    });
+  }
+
+  /* ===================== 다음 / 자율 선택 ===================== */
+  function nextQuestion(){
+    if(state.idx >= state.queue.length - 1){
+      finish();
+      return;
+    }
+    state.idx += 1;
+    renderQuestion();
+  }
+
+  // 자율 선택: 다음 문항을 난이도 기준으로 재배치(현재 큐 내 swap) — 자율성 부여
+  function applyPick(pick){
+    var curItem = state.queue[state.idx];
+    var rest = state.queue.slice(state.idx + 1);
+    if(rest.length > 0){
+      rest.sort(function(a,b){
+        if(pick === "easy") return a.difficulty - b.difficulty;
+        if(pick === "hard") return b.difficulty - a.difficulty;
+        // similar: 현재 문항 난이도에 가까운 순
+        return Math.abs(a.difficulty - curItem.difficulty) - Math.abs(b.difficulty - curItem.difficulty);
+      });
+      state.queue = state.queue.slice(0, state.idx + 1).concat(rest);
+    }
+    $("autonomy").classList.remove("show");
+    nextQuestion();
+  }
+
+  /* ===================== 종료 / 결과 ===================== */
+  function finish(){
+    stopTimer();
+    var best = parseInt(localStorage.getItem(LS.bestScore) || "0", 10) || 0;
+    var bestCombo = parseInt(localStorage.getItem(LS.bestCombo) || "0", 10) || 0;
+    var newRec = state.score > best;
+    if(newRec){ try{ localStorage.setItem(LS.bestScore, String(state.score)); }catch(e){} }
+    if(state.bestComboThisRun > bestCombo){ try{ localStorage.setItem(LS.bestCombo, String(state.bestComboThisRun)); }catch(e){} }
+
+    $("resScore").textContent = state.score + "점";
+    $("resNewRec").classList.toggle("hide", !newRec);
+    $("resCorrect").textContent = state.correctCount + "/" + state.queue.length;
+    $("resCombo").textContent = state.bestComboThisRun;
+    var acc = state.queue.length ? Math.round(state.correctCount / state.queue.length * 100) : 0;
+    $("resAcc").textContent = acc + "%";
+
+    // 키우기 모드 회상: 점수 대신 "오늘 만난 낱말"
+    var recap = $("cultivateRecap");
+    if(state.usageLines.length){
+      var lines = state.usageLines.slice(0,6).map(function(l){ return "• " + escapeHtml(l); }).join("<br>");
+      recap.innerHTML = "<b>오늘 익힌 낱말</b><br>" + lines;
+    } else {
+      recap.innerHTML = "<b>오늘 익힌 낱말</b><br>맞힌 낱말이 여기에 모여요.";
+    }
+
+    refreshBests();
+    show("result");
+  }
+
+  function refreshBests(){
+    $("bestScore").textContent = parseInt(localStorage.getItem(LS.bestScore) || "0",10) || 0;
+    $("bestComboLbl").textContent = parseInt(localStorage.getItem(LS.bestCombo) || "0",10) || 0;
+  }
+
+  /* ===================== 설정 칩 ===================== */
+  function wireChips(containerId, attr, cb){
+    var c = $(containerId);
+    c.addEventListener("click", function(e){
+      var btn = e.target.closest(".chip");
+      if(!btn) return;
+      c.querySelectorAll(".chip").forEach(function(x){ x.classList.remove("on"); });
+      btn.classList.add("on");
+      cb(btn.getAttribute(attr));
+    });
+  }
+
+  /* ===================== 키보드 ===================== */
+  document.addEventListener("keydown", function(e){
+    if($("play").classList.contains("hide")) return;
+    if(e.key >= "1" && e.key <= "5"){
+      if(!state.answered) answer(parseInt(e.key,10));
+    } else if(e.key === "Enter" || e.key === " "){
+      if(state.answered && !$("nextBtn").classList.contains("hide")){
+        e.preventDefault();
+        nextQuestion();
+      }
+    }
+  });
+
+  /* ===================== 초기화 ===================== */
+  function init(){
+    if(ALL.length === 0){
+      $("setup").innerHTML = '<p style="color:var(--no)">문항 데이터를 불러오지 못했습니다. data/items.js 경로를 확인하세요.</p>';
+      return;
+    }
+    // 모드 복원
+    var lm = "match";
+    try{ lm = localStorage.getItem(LS.lastMode) || "match"; }catch(e){}
+    setMode(lm === "cultivate" ? "cultivate" : "match");
+
+    refreshBests();
+    $("dailyBox").innerHTML = "★ <b>" + todayLabel() + " 일일 챌린지</b> — 모두 같은 문항으로 도전! (전체 학년·10문항·10초)";
+
+    wireChips("gradeChips", "data-grade", function(v){ state.grade = v; });
+    wireChips("timeChips", "data-time", function(v){ state.timeLimit = parseInt(v,10); });
+    wireChips("lenChips", "data-len", function(v){ state.quizLen = parseInt(v,10); });
+
+    $("btnMatch").addEventListener("click", function(){ setMode("match"); });
+    $("btnCultivate").addEventListener("click", function(){ setMode("cultivate"); });
+
+    $("startBtn").addEventListener("click", function(){ startGame(false); });
+    $("dailyBtn").addEventListener("click", function(){ startGame(true); });
+    $("nextBtn").addEventListener("click", nextQuestion);
+    $("againBtn").addEventListener("click", function(){ show("setup"); refreshBests(); });
+
+    $("autonomy").addEventListener("click", function(e){
+      var b = e.target.closest("button[data-pick]");
+      if(b) applyPick(b.getAttribute("data-pick"));
+    });
+
+    show("setup");
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<!--
+  게임명: 어휘 배틀 (Word Battle)
+  전경 동기 레버: 관계성(Socialiser) — 한 기기에서 두 사람이 번갈아 플레이(패스-앤-플레이), 서버 없음.
+  사용 문항유형: 라(유의어) · 다(다의어변별) · 가(뜻풀이-명사개념). 가/라는 맥락문장에 word 밑줄, 다는 보기 5문장 중 뜻이 다른 것 고르기(각 문장에 word 밑줄).
+  match→cultivate 처리: 경쟁(개인 점수 대결)으로 진입 → "도움 찬스"(상대에게 도움 요청, 오답 1개 제거, 맞히면 둘 다 부분점수 + 협동 점수 상승) +
+    마지막 "협동 라운드"(둘이 한 답에 합의해야 팀 점수)로 무게를 협력으로 이동. 종료화면은 승자만이 아니라 협동 점수를 함께 긍정적으로 제시.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>어휘 배틀 — Word Battle</title>
+<style>
+  :root{
+    --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+    --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+    --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+    --r:16px; --pad:18px; --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--text); font-family:var(--font);
+    line-height:1.5; font-size:18px;
+    padding:max(14px,env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom));
+    display:flex; justify-content:center;
+  }
+  .wrap{width:100%; max-width:560px;}
+  h1{font-size:1.6rem; margin:.2em 0 .1em;}
+  h2{font-size:1.25rem; margin:.4em 0;}
+  p{margin:.5em 0;}
+  .muted{color:var(--muted);}
+  .small{font-size:.92rem;}
+  .center{text-align:center;}
+  .hidden{display:none !important;}
+
+  .card{
+    background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+    padding:var(--pad); margin:14px 0;
+  }
+  .field{margin:12px 0;}
+  label{display:block; font-weight:600; margin-bottom:6px;}
+  input[type=text], select{
+    width:100%; font-family:inherit; font-size:1.05rem; color:var(--text);
+    background:var(--surface2); border:1px solid var(--line); border-radius:12px;
+    padding:12px 14px; min-height:48px;
+  }
+  input:focus, select:focus, button:focus-visible{
+    outline:3px solid var(--brand); outline-offset:2px;
+  }
+
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    width:100%; min-height:52px; font-family:inherit; font-size:1.1rem; font-weight:700;
+    color:#fff; background:var(--brand); border:none; border-radius:14px;
+    padding:14px 16px; margin:8px 0; cursor:pointer; text-align:center;
+    transition:transform .06s ease, filter .12s ease;
+  }
+  .btn:active{transform:scale(.98);}
+  .btn.secondary{background:var(--surface2); color:var(--text); border:1px solid var(--line);}
+  .btn.p2{background:var(--brand2);}
+  .btn.help{background:var(--warn); color:#1a1300;}
+  .btn[disabled]{filter:grayscale(.6) brightness(.7); cursor:not-allowed;}
+
+  .row{display:flex; gap:10px; flex-wrap:wrap;}
+  .row > *{flex:1 1 0; min-width:0;}
+
+  /* 플레이어 색 구분 */
+  .p1{ --accent:var(--brand); }
+  .p2{ --accent:var(--brand2); }
+  .badge{
+    display:inline-flex; align-items:center; gap:6px; font-weight:700;
+    padding:4px 12px; border-radius:999px; background:var(--surface2);
+    border:1px solid var(--accent, var(--line)); color:var(--text);
+  }
+  .badge .dot{width:12px; height:12px; border-radius:50%; background:var(--accent,var(--muted));}
+
+  .scorebar{display:flex; gap:10px; margin:10px 0;}
+  .scorebar .sc{
+    flex:1; background:var(--surface); border:1px solid var(--line); border-radius:12px;
+    padding:10px 12px; text-align:center;
+  }
+  .scorebar .sc.turn{border-color:var(--accent,var(--brand)); box-shadow:0 0 0 2px color-mix(in srgb,var(--accent,var(--brand)) 35%,transparent);}
+  .scorebar .sc .name{font-weight:700; color:var(--accent,var(--text)); font-size:.95rem;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .scorebar .sc .pts{font-size:1.5rem; font-weight:800;}
+  .coop-pill{
+    text-align:center; background:var(--surface2); border:1px dashed var(--ok);
+    border-radius:12px; padding:8px 12px; margin:6px 0; font-weight:700;
+  }
+  .coop-pill .ok{color:var(--ok);}
+
+  .meta{display:flex; justify-content:space-between; align-items:center; gap:8px; color:var(--muted); font-size:.95rem; margin-bottom:6px;}
+  .tag{display:inline-block; background:var(--surface2); border:1px solid var(--line); border-radius:999px; padding:2px 10px; font-size:.82rem;}
+
+  .stem{font-weight:700; font-size:1.05rem; margin:6px 0 10px;}
+  .context{
+    background:var(--surface2); border:1px solid var(--line); border-radius:12px;
+    padding:14px; font-size:1.15rem; margin:10px 0;
+  }
+  mark.word{
+    background:transparent; color:var(--warn); font-weight:800;
+    text-decoration:underline; text-decoration-thickness:3px; text-underline-offset:4px;
+  }
+
+  .opt{
+    display:flex; align-items:flex-start; gap:12px; width:100%; text-align:left;
+    background:var(--surface2); color:var(--text); border:2px solid var(--line);
+    border-radius:14px; padding:14px; margin:9px 0; min-height:52px;
+    font-family:inherit; font-size:1.05rem; cursor:pointer;
+  }
+  .opt:hover:not([disabled]){border-color:var(--accent,var(--brand));}
+  .opt .num{
+    flex:0 0 auto; width:30px; height:30px; border-radius:8px;
+    background:var(--surface); border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center; font-weight:800;
+  }
+  .opt .txt{flex:1;}
+  .opt[disabled]{cursor:default;}
+  .opt.removed{opacity:.4; text-decoration:line-through;}
+  .opt.correct{border-color:var(--ok); background:color-mix(in srgb,var(--ok) 16%,var(--surface2));}
+  .opt.wrong{border-color:var(--no); background:color-mix(in srgb,var(--no) 16%,var(--surface2));}
+  .opt .mk{font-weight:900; font-size:1.2rem; margin-left:auto;}
+
+  .feedback{border-radius:14px; padding:14px; margin:12px 0; border:2px solid var(--line); font-size:1.05rem;}
+  .feedback.good{border-color:var(--ok); background:color-mix(in srgb,var(--ok) 12%,var(--surface));}
+  .feedback.bad{border-color:var(--no); background:color-mix(in srgb,var(--no) 12%,var(--surface));}
+  .feedback .ico{font-size:1.4rem; font-weight:900; margin-right:6px;}
+
+  .handoff{text-align:center; padding:30px 16px;}
+  .handoff .big{font-size:1.8rem; font-weight:800; margin:10px 0;}
+
+  .result-name{font-weight:800;}
+  .winner{color:var(--ok);}
+  .bar{height:14px; background:var(--surface2); border-radius:999px; overflow:hidden; border:1px solid var(--line);}
+  .bar > span{display:block; height:100%; background:var(--accent,var(--brand));}
+
+  footer{color:var(--muted); font-size:.82rem; text-align:center; margin-top:18px;}
+  .err{color:var(--no); font-weight:700;}
+  .kbd{font-size:.8rem; color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <h1>어휘 배틀 <span class="muted small">Word Battle</span></h1>
+  <p class="muted small" id="loadmsg">불러오는 중…</p>
+</div>
+
+<!-- 문항 데이터: 전역 window.VOCAB_ITEMS 로 로드 (fetch 금지, CDN 금지) -->
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ---------- 상태 ----------
+  var ITEMS = (typeof window !== "undefined" && Array.isArray(window.VOCAB_ITEMS)) ? window.VOCAB_ITEMS : null;
+  var USE_TYPES = {"라":1, "다":1, "가":1}; // 이 게임이 쓰는 유형
+  var LS_KEY = "wordbattle.v1";
+
+  var state = null; // 게임 진행 상태
+  var app = document.getElementById("app");
+
+  // ---------- 유틸 ----------
+  function el(tag, attrs, kids){
+    var n = document.createElement(tag);
+    if(attrs){ for(var k in attrs){
+      if(k === "class") n.className = attrs[k];
+      else if(k === "html") n.innerHTML = attrs[k];
+      else if(k === "text") n.textContent = attrs[k];
+      else if(k.slice(0,2) === "on" && typeof attrs[k] === "function") n.addEventListener(k.slice(2), attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    }}
+    if(kids){ (Array.isArray(kids)?kids:[kids]).forEach(function(c){
+      if(c == null) return;
+      n.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });}
+    return n;
+  }
+  function clear(){ app.innerHTML = ""; }
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+  function shuffle(a){ a = a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+  // word 를 문장 안에서 강조(밑줄)
+  function highlight(sentence, word){
+    var s = esc(sentence == null ? "" : sentence);
+    if(word){
+      var w = esc(word);
+      // 첫 등장만 강조 (간단·안전). 못 찾으면 원문 그대로.
+      var idx = s.indexOf(w);
+      if(idx >= 0){
+        s = s.slice(0, idx) + '<mark class="word">' + w + '</mark>' + s.slice(idx + w.length);
+      }
+    }
+    return s;
+  }
+
+  function loadPrefs(){
+    try{ return JSON.parse(localStorage.getItem(LS_KEY)) || {}; }catch(e){ return {}; }
+  }
+  function savePrefs(p){
+    try{ localStorage.setItem(LS_KEY, JSON.stringify(p)); }catch(e){}
+  }
+
+  // ---------- 데이터 없음 처리 ----------
+  if(!ITEMS || !ITEMS.length){
+    clear();
+    app.appendChild(el("h1", {text:"어휘 배틀"}));
+    app.appendChild(el("div",{class:"card"},[
+      el("p",{class:"err",text:"문항 데이터를 불러오지 못했습니다."}),
+      el("p",{class:"muted small",text:"이 파일은 ../../data/items.js (window.VOCAB_ITEMS)를 함께 필요로 합니다. 폴더 구조가 올바른지 확인하세요."})
+    ]));
+    return;
+  }
+
+  // 사용 가능한 문항 풀(이 게임이 쓰는 유형만)
+  var POOL = ITEMS.filter(function(it){ return USE_TYPES[it.type]; });
+
+  function poolForGrades(grades){
+    var set = {}; (grades||[]).forEach(function(g){ set[g]=1; });
+    var hasFilter = (grades && grades.length);
+    return POOL.filter(function(it){ return !hasFilter || set[it.grade]; });
+  }
+
+  // ---------- 화면: 시작 ----------
+  function screenStart(){
+    clear();
+    var prefs = loadPrefs();
+    var p1 = prefs.p1 || "친구 1";
+    var p2 = prefs.p2 || "친구 2";
+
+    app.appendChild(el("h1",{html:'어휘 배틀 <span class="muted small">Word Battle</span>'}));
+    app.appendChild(el("p",{class:"muted", text:"한 기기로 둘이 번갈아 푸는 어휘 대결. 막히면 '도움 찬스'로 친구에게 부탁하고, 마지막엔 함께 푸는 협동 라운드가 있어요."}));
+
+    var card = el("div",{class:"card"});
+
+    // 닉네임
+    var f1 = el("div",{class:"field p1"},[
+      el("label",{text:"플레이어 1 이름", for:"in-p1"}),
+      el("input",{type:"text", id:"in-p1", value:p1, maxlength:"10", autocomplete:"off"})
+    ]);
+    var f2 = el("div",{class:"field p2"},[
+      el("label",{text:"플레이어 2 이름", for:"in-p2"}),
+      el("input",{type:"text", id:"in-p2", value:p2, maxlength:"10", autocomplete:"off"})
+    ]);
+
+    // 라운드 수 (각자 푸는 일반 라운드 수)
+    var roundSel = el("select",{id:"in-rounds"});
+    [3,5,7,10].forEach(function(r){
+      var o = el("option",{value:String(r), text:r + "라운드"});
+      if(r === (prefs.rounds||5)) o.selected = true;
+      roundSel.appendChild(o);
+    });
+    var fR = el("div",{class:"field"},[
+      el("label",{text:"라운드 수 (각자 한 문제씩 푸는 횟수)", for:"in-rounds"}), roundSel
+    ]);
+
+    // 학년 필터
+    var gradeWrap = el("div",{class:"row", style:"margin-top:6px"});
+    var savedGrades = prefs.grades && prefs.grades.length ? prefs.grades : [3,4,5,6];
+    [3,4,5,6].forEach(function(g){
+      var id = "g"+g;
+      var checked = savedGrades.indexOf(g) >= 0;
+      var box = el("label",{class:"opt", style:"font-size:1rem;"},[
+        el("input",{type:"checkbox", id:id, value:String(g), checked: checked?"checked":null,
+          style:"width:22px;height:22px;flex:0 0 auto;"}),
+        el("span",{class:"txt", text: g + "학년"})
+      ]);
+      gradeWrap.appendChild(box);
+    });
+    var fG = el("div",{class:"field"},[ el("label",{text:"학년 선택 (여러 개 가능)"}), gradeWrap ]);
+
+    // 협동 라운드 토글
+    var coopChecked = (prefs.coopFinal !== false);
+    var coopToggle = el("label",{class:"opt", style:"font-size:1rem;"},[
+      el("input",{type:"checkbox", id:"in-coop", checked: coopChecked?"checked":null, style:"width:22px;height:22px;flex:0 0 auto;"}),
+      el("span",{class:"txt", html:"마지막에 <b>협동 라운드</b> 넣기 — 둘이 의논해 한 답으로 함께 풀어요 (협동 점수 +)"})
+    ]);
+
+    card.appendChild(f1); card.appendChild(f2);
+    card.appendChild(fR); card.appendChild(fG);
+    card.appendChild(el("div",{class:"field"},[ el("label",{text:"협동 라운드"}), coopToggle ]));
+
+    var errLine = el("p",{class:"err small", id:"start-err"});
+    card.appendChild(errLine);
+
+    var startBtn = el("button",{class:"btn", text:"게임 시작 ▶", onclick:onStart});
+    card.appendChild(startBtn);
+
+    app.appendChild(card);
+
+    app.appendChild(el("div",{class:"card small muted"},[
+      el("p",{html:"<b>도움 찬스</b>: 차례인 사람이 막히면 상대에게 도움을 요청해요. 오답 보기 1개가 사라지고, 맞히면 <b>둘 다 부분 점수</b>와 <b>협동 점수</b>가 올라가요. 게임당 사람마다 2번."}),
+      el("p",{class:"kbd", text:"키보드: 1~5로 보기 선택, Enter로 다음."})
+    ]));
+
+    app.appendChild(footerEl());
+
+    function onStart(){
+      var n1 = (document.getElementById("in-p1").value || "").trim() || "친구 1";
+      var n2 = (document.getElementById("in-p2").value || "").trim() || "친구 2";
+      if(n1 === n2){ n2 = n2 + " 2"; }
+      var rounds = parseInt(document.getElementById("in-rounds").value, 10) || 5;
+      var grades = [];
+      [3,4,5,6].forEach(function(g){ if(document.getElementById("g"+g).checked) grades.push(g); });
+      if(!grades.length) grades = [3,4,5,6];
+      var coopFinal = document.getElementById("in-coop").checked;
+
+      var avail = poolForGrades(grades);
+      // 필요 문항 수: 일반 라운드는 2명 × rounds, 협동 라운드 1문항
+      var need = rounds*2 + (coopFinal?1:0);
+      if(avail.length < need){
+        document.getElementById("start-err").textContent =
+          "선택한 학년의 문항이 부족해요(" + avail.length + "개). 라운드를 줄이거나 학년을 더 선택하세요.";
+        return;
+      }
+
+      savePrefs({p1:n1, p2:n2, rounds:rounds, grades:grades, coopFinal:coopFinal,
+        bestCoop: loadPrefs().bestCoop || 0});
+
+      startGame(n1, n2, rounds, grades, coopFinal);
+    }
+  }
+
+  // ---------- 게임 시작 ----------
+  function startGame(n1, n2, rounds, grades, coopFinal){
+    var avail = shuffle(poolForGrades(grades));
+    var need = rounds*2 + (coopFinal?1:0);
+    var picked = avail.slice(0, need);
+
+    // 턴 시퀀스 구성: P1,P2 번갈아 가며 rounds회. 협동 라운드는 맨 끝.
+    var turns = [];
+    var idx = 0;
+    for(var r=0; r<rounds; r++){
+      turns.push({player:0, round:r+1, item:picked[idx++]});
+      turns.push({player:1, round:r+1, item:picked[idx++]});
+    }
+    var coopItem = coopFinal ? picked[idx++] : null;
+
+    state = {
+      names:[n1, n2],
+      rounds: rounds,
+      coopFinal: coopFinal,
+      coopItem: coopItem,
+      turns: turns,
+      ti: 0,            // 현재 turn 인덱스
+      scores:[0, 0],    // 개인 점수
+      coopScore: 0,     // 협동 점수(공유)
+      helpsLeft:[2, 2], // 사람별 도움 찬스
+      stats:[{ans:0,cor:0},{ans:0,cor:0}],
+      phase: "play"     // play | coop | end
+    };
+    screenHandoff();
+  }
+
+  // ---------- 화면: 차례 넘기기 ----------
+  function screenHandoff(){
+    clear();
+    var t = state.turns[state.ti];
+    var p = t.player;
+    var name = state.names[p];
+    var pcls = p === 0 ? "p1" : "p2";
+
+    app.appendChild(scorebarEl());
+
+    var card = el("div",{class:"card handoff " + pcls});
+    card.appendChild(el("div",{class:"badge", style:"margin-bottom:6px"},[ el("span",{class:"dot"}), el("span",{text:"라운드 " + t.round + " / " + state.rounds}) ]));
+    card.appendChild(el("p",{class:"muted", text:"기기를 넘겨 주세요"}));
+    card.appendChild(el("div",{class:"big", html:"이제 <span style='color:var(--accent)'>" + esc(name) + "</span> 차례!"}));
+    card.appendChild(el("p",{class:"muted small", text:"준비되면 시작을 누르세요. " + esc(name) + " 만 문제를 보게 됩니다."}));
+    var btn = el("button",{class:"btn " + (p===1?"p2":""), text:"내 차례 시작", onclick:function(){ screenQuestion(); }});
+    card.appendChild(btn);
+    app.appendChild(card);
+    app.appendChild(footerEl());
+    btn.focus();
+  }
+
+  // ---------- 화면: 문제(개인 턴) ----------
+  function screenQuestion(){
+    var t = state.turns[state.ti];
+    var p = t.player;
+    renderQuestion({
+      item: t.item,
+      pcls: p === 0 ? "p1" : "p2",
+      headerName: state.names[p],
+      headerSub: "라운드 " + t.round + " / " + state.rounds,
+      removedOpt: null,
+      allowHelp: state.helpsLeft[p] > 0,
+      helpLabel: "도움 찬스 (" + state.names[1-p] + "에게 부탁) · 남은 " + state.helpsLeft[p] + "회",
+      onHelp: function(reRender){
+        // 오답 1개 제거
+        useHelp(t.item, reRender);
+      },
+      onAnswer: function(choice, helpUsed){
+        gradePersonal(t, choice, helpUsed);
+      }
+    });
+  }
+
+  // 공통 문제 렌더러
+  function renderQuestion(cfg){
+    clear();
+    var item = cfg.item;
+    var removed = cfg.removedState || {removed:null, used:false};
+    cfg.removedState = removed;
+
+    app.appendChild(scorebarEl());
+
+    var card = el("div",{class:"card " + cfg.pcls});
+
+    var meta = el("div",{class:"meta"},[
+      el("span",{class:"badge"},[ el("span",{class:"dot"}), el("span",{text: cfg.headerName}) ]),
+      el("span",{class:"tag", text: cfg.headerSub})
+    ]);
+    card.appendChild(meta);
+
+    card.appendChild(el("div",{class:"stem", text:item.stem}));
+
+    // 보기/맥락 구성: 다(=context null, 보기가 문장)는 word 강조 / 가·라는 맥락문장에 word 강조
+    if(item.context != null){
+      card.appendChild(el("div",{class:"context", html: highlight(item.context, item.word)}));
+    } else {
+      card.appendChild(el("p",{class:"muted small", html:"아래 다섯 문장 중 <b>" + esc(item.word) + "</b>의 뜻이 다른 하나를 고르세요."}));
+    }
+
+    var optWrap = el("div",{class:"opts"});
+    var optButtons = [];
+    item.options.forEach(function(optText, i){
+      var n = i + 1;
+      var inner = (item.context == null)
+        ? highlight(optText, item.word)   // 다 유형: 문장 보기, word 강조
+        : esc(optText);
+      var b = el("button",{class:"opt", "data-n":String(n), "aria-label":"보기 " + n},[
+        el("span",{class:"num", text:String(n)}),
+        el("span",{class:"txt", html: inner})
+      ]);
+      b.addEventListener("click", function(){ choose(n); });
+      optButtons.push(b);
+      optWrap.appendChild(b);
+    });
+    card.appendChild(optWrap);
+
+    // 도움 찬스 버튼
+    var helpBtn = null;
+    if(cfg.allowHelp){
+      helpBtn = el("button",{class:"btn help", text:"🤝 " + cfg.helpLabel, onclick:function(){
+        if(removed.used) return;
+        removed.used = true;
+        helpBtn.disabled = true;
+        // 정답이 아닌 보기 중 1개 제거
+        var wrongs = [];
+        for(var i=1;i<=item.options.length;i++){ if(i !== item.answer) wrongs.push(i); }
+        var rm = wrongs[Math.floor(Math.random()*wrongs.length)];
+        removed.removed = rm;
+        var rb = optButtons[rm-1];
+        rb.classList.add("removed"); rb.disabled = true;
+        rb.querySelector(".txt").innerHTML += ' <span class="mk">✕ 제외</span>';
+        // 안내
+        var note = el("p",{class:"small", style:"color:var(--warn); margin-top:4px;",
+          text: state.names[1 - currentPlayer()] + "의 도움! 오답 하나를 지웠어요. 맞히면 둘 다 점수를 나눠 가져요."});
+        card.insertBefore(note, optWrap.nextSibling);
+      }});
+      card.appendChild(helpBtn);
+    }
+
+    app.appendChild(card);
+    app.appendChild(footerEl());
+
+    // 키보드: 1~5
+    function onKey(e){
+      if(e.key >= "1" && e.key <= "5"){
+        var n = parseInt(e.key,10);
+        if(n <= item.options.length){ choose(n); }
+      }
+    }
+    document.addEventListener("keydown", onKey);
+
+    var answered = false;
+    function choose(n){
+      if(answered) return;
+      if(removed.removed === n) return; // 제거된 보기 무시
+      answered = true;
+      document.removeEventListener("keydown", onKey);
+      if(helpBtn) helpBtn.disabled = true;
+
+      var correct = (n === item.answer);
+      optButtons.forEach(function(b, i){
+        var num = i+1;
+        b.disabled = true;
+        if(num === item.answer){
+          b.classList.add("correct");
+          b.querySelector(".txt").innerHTML += ' <span class="mk" style="color:var(--ok)">O 정답</span>';
+        } else if(num === n){
+          b.classList.add("wrong");
+          b.querySelector(".txt").innerHTML += ' <span class="mk" style="color:var(--no)">X</span>';
+        }
+      });
+
+      cfg.onAnswer(n, removed.used);
+    }
+
+    // 현재 플레이어 (개인 턴에서만 의미)
+    function currentPlayer(){ return (state.phase === "play") ? state.turns[state.ti].player : 0; }
+  }
+
+  // 개인 턴 채점 + 피드백
+  function gradePersonal(t, choice, helpUsed){
+    var p = t.player;
+    var item = t.item;
+    var correct = (choice === item.answer);
+    state.stats[p].ans++;
+    if(correct) state.stats[p].cor++;
+
+    var gained = 0, coopGained = 0;
+    if(correct){
+      if(helpUsed){
+        // 도움으로 맞힘: 둘 다 부분 점수, 협동 점수 상승
+        gained = 5;            // 차례인 사람 부분 점수
+        var partner = 1 - p;
+        state.scores[partner] += 3; // 도와준 사람도 부분 점수
+        coopGained = 2;
+        state.coopScore += coopGained;
+      } else {
+        gained = 10;
+      }
+    }
+    state.scores[p] += gained;
+
+    showFeedback({
+      pcls: p===0?"p1":"p2",
+      correct: correct,
+      item: item,
+      gained: gained,
+      helpUsed: helpUsed,
+      coopGained: coopGained,
+      partnerName: state.names[1-p],
+      onNext: function(){
+        state.ti++;
+        if(state.ti < state.turns.length){
+          screenHandoff();
+        } else if(state.coopFinal){
+          screenCoopHandoff();
+        } else {
+          screenEnd();
+        }
+      }
+    });
+  }
+
+  // 피드백 화면(개인 턴)
+  function showFeedback(cfg){
+    clear();
+    app.appendChild(scorebarEl());
+    var item = cfg.item;
+    var card = el("div",{class:"card " + cfg.pcls});
+
+    var fb = el("div",{class:"feedback " + (cfg.correct?"good":"bad")});
+    if(cfg.correct){
+      fb.appendChild(el("p",{html:'<span class="ico" style="color:var(--ok)">O</span> <b>정답이에요!</b>'}));
+      if(cfg.helpUsed){
+        fb.appendChild(el("p",{class:"small", html:'친구의 도움으로 함께 맞혔어요. <b>둘 다 점수</b>를 얻고 <b>협동 점수 +' + cfg.coopGained + '</b> 🤝'}));
+      }
+    } else {
+      fb.appendChild(el("p",{html:'<span class="ico" style="color:var(--no)">X</span> <b>아쉬워요. 괜찮아, 다음에 맞히면 돼요!</b>'}));
+    }
+    card.appendChild(fb);
+
+    // 정답 해설(짧게): 정답 보기/뜻 안내
+    card.appendChild(answerExplain(item));
+
+    if(cfg.gained > 0 || (cfg.coopGained>0)){
+      card.appendChild(el("p",{class:"small muted",
+        text:"얻은 점수: " + cfg.gained + (cfg.helpUsed && cfg.correct ? "  ·  " + cfg.partnerName + " +3" : "")}));
+    }
+
+    var btn = el("button",{class:"btn " + (cfg.pcls==="p2"?"p2":""), text:"다음 ▶ (Enter)", onclick:cfg.onNext});
+    card.appendChild(btn);
+    app.appendChild(card);
+    app.appendChild(footerEl());
+
+    function onKey(e){ if(e.key === "Enter"){ document.removeEventListener("keydown", onKey); cfg.onNext(); } }
+    document.addEventListener("keydown", onKey);
+    btn.focus();
+  }
+
+  // 정답 해설 박스
+  function answerExplain(item){
+    var box = el("div",{class:"card", style:"margin:8px 0; background:var(--surface2);"});
+    var ansText = item.options[item.answer - 1];
+    if(item.context == null){
+      // 다 유형: 정답 = 뜻이 다른 문장
+      box.appendChild(el("p",{class:"small", html:
+        "<b>" + esc(item.word) + "</b>의 뜻이 다른 문장은 <b>" + item.answer + "번</b>이에요." }));
+      box.appendChild(el("p",{class:"small muted", html: highlight(ansText, item.word)}));
+    } else if(item.type === "라"){
+      box.appendChild(el("p",{class:"small", html:
+        "<b>" + esc(item.word) + "</b>와(과) 뜻이 비슷한 말은 <b>" + esc(ansText) + "</b> 이에요." }));
+    } else {
+      box.appendChild(el("p",{class:"small", html:
+        "<b>" + esc(item.word) + "</b>의 뜻은 <b>" + esc(ansText) + "</b> 이에요." }));
+    }
+    return box;
+  }
+
+  // 도움 찬스 사용량 차감 (실제 차감은 사용 시점)
+  function useHelp(item, reRender){ /* 사용은 renderQuestion 내부 버튼에서 처리 */ }
+
+  // 도움 찬스 카운트 차감을 위해 choose 시점이 아닌 사용 시점에 차감
+  // -> renderQuestion 내부에서 removed.used 가 true 가 되면 차감
+  // 차감 처리는 gradePersonal 직전에서 helpUsed 로 반영
+  // (helpsLeft 차감은 아래 패치)
+
+  // ---------- 협동 라운드 ----------
+  function screenCoopHandoff(){
+    state.phase = "coop";
+    clear();
+    app.appendChild(scorebarEl());
+    var card = el("div",{class:"card handoff"});
+    card.appendChild(el("div",{class:"badge", style:"margin-bottom:6px; --accent:var(--ok)"},[ el("span",{class:"dot", style:"background:var(--ok)"}), el("span",{text:"협동 라운드 🤝"}) ]));
+    card.appendChild(el("div",{class:"big", html:"이제 <span style='color:var(--ok)'>함께</span> 풀어요!"}));
+    card.appendChild(el("p",{class:"muted", html:"둘이 의논해서 <b>하나의 답</b>에 합의한 뒤 누르세요. 맞히면 <b>협동 점수</b>가 크게 올라요. (이 점수는 누구의 것도 아닌 우리 둘의 점수예요.)"}));
+    var btn = el("button",{class:"btn", style:"background:var(--ok); color:#04231a;", text:"함께 시작", onclick:screenCoopQuestion});
+    card.appendChild(btn);
+    app.appendChild(card);
+    app.appendChild(footerEl());
+    btn.focus();
+  }
+
+  function screenCoopQuestion(){
+    var item = state.coopItem;
+    clear();
+    app.appendChild(scorebarEl());
+    var card = el("div",{class:"card", style:"border-color:var(--ok)"});
+    card.appendChild(el("div",{class:"meta"},[
+      el("span",{class:"badge", style:"--accent:var(--ok)"},[ el("span",{class:"dot", style:"background:var(--ok)"}), el("span",{text: state.names[0] + " + " + state.names[1]}) ]),
+      el("span",{class:"tag", text:"협동 라운드"})
+    ]));
+    card.appendChild(el("div",{class:"stem", text:item.stem}));
+
+    if(item.context != null){
+      card.appendChild(el("div",{class:"context", html: highlight(item.context, item.word)}));
+    } else {
+      card.appendChild(el("p",{class:"muted small", html:"아래 다섯 문장 중 <b>" + esc(item.word) + "</b>의 뜻이 다른 하나를 함께 고르세요."}));
+    }
+
+    var optButtons = [];
+    item.options.forEach(function(optText, i){
+      var n = i+1;
+      var inner = (item.context == null) ? highlight(optText, item.word) : esc(optText);
+      var b = el("button",{class:"opt"},[ el("span",{class:"num", text:String(n)}), el("span",{class:"txt", html:inner}) ]);
+      b.addEventListener("click", function(){ choose(n); });
+      optButtons.push(b);
+      card.appendChild(b);
+    });
+    card.appendChild(el("p",{class:"small muted center", text:"의논 후 합의한 답을 누르세요"}));
+    app.appendChild(card);
+    app.appendChild(footerEl());
+
+    function onKey(e){ if(e.key>="1" && e.key<="5"){ var n=parseInt(e.key,10); if(n<=item.options.length) choose(n); } }
+    document.addEventListener("keydown", onKey);
+
+    var done = false;
+    function choose(n){
+      if(done) return; done = true;
+      document.removeEventListener("keydown", onKey);
+      var correct = (n === item.answer);
+      optButtons.forEach(function(b,i){
+        b.disabled = true;
+        var num=i+1;
+        if(num===item.answer){ b.classList.add("correct"); b.querySelector(".txt").innerHTML += ' <span class="mk" style="color:var(--ok)">O 정답</span>'; }
+        else if(num===n){ b.classList.add("wrong"); b.querySelector(".txt").innerHTML += ' <span class="mk" style="color:var(--no)">X</span>'; }
+      });
+      var coopGain = correct ? 15 : 0;
+      state.coopScore += coopGain;
+      coopFeedback(correct, item, coopGain);
+    }
+  }
+
+  function coopFeedback(correct, item, gain){
+    clear();
+    app.appendChild(scorebarEl());
+    var card = el("div",{class:"card"});
+    var fb = el("div",{class:"feedback " + (correct?"good":"bad")});
+    if(correct){
+      fb.appendChild(el("p",{html:'<span class="ico" style="color:var(--ok)">O</span> <b>함께 맞혔어요!</b> 협동 점수 +' + gain + ' 🤝'}));
+    } else {
+      fb.appendChild(el("p",{html:'<span class="ico" style="color:var(--no)">X</span> <b>이번엔 아쉽지만, 같이 의논한 게 멋졌어요.</b>'}));
+    }
+    card.appendChild(fb);
+    card.appendChild(answerExplain(item));
+    var btn = el("button",{class:"btn", style:"background:var(--ok); color:#04231a;", text:"결과 보기 ▶ (Enter)", onclick:screenEnd});
+    card.appendChild(btn);
+    app.appendChild(card);
+    app.appendChild(footerEl());
+    function onKey(e){ if(e.key==="Enter"){ document.removeEventListener("keydown", onKey); screenEnd(); } }
+    document.addEventListener("keydown", onKey);
+    btn.focus();
+  }
+
+  // ---------- 화면: 결과 ----------
+  function screenEnd(){
+    state.phase = "end";
+    clear();
+
+    // 최고 협동 점수 저장
+    var prefs = loadPrefs();
+    var best = prefs.bestCoop || 0;
+    var newBest = state.coopScore > best;
+    if(newBest){ prefs.bestCoop = state.coopScore; savePrefs(prefs); }
+
+    app.appendChild(el("h1",{text:"게임 끝! 🎉"}));
+
+    var s0 = state.scores[0], s1 = state.scores[1];
+    var coop = state.coopScore;
+
+    // 협동 점수 강조(먼저, 긍정 프레이밍)
+    var coopCard = el("div",{class:"card", style:"border-color:var(--ok)"});
+    coopCard.appendChild(el("h2",{html:'🤝 우리 협동 점수: <span class="ok" style="color:var(--ok)">' + coop + '</span>'}));
+    coopCard.appendChild(el("p",{class:"muted small",
+      text: coop > 0
+        ? "도움 찬스와 협동 라운드로 함께 쌓은 점수예요. 같이 풀수록 올라가요."
+        : "이번엔 협동 점수가 0이에요. 다음엔 '도움 찬스'로 친구와 함께 맞혀 보세요!"}));
+    if(newBest && coop>0){ coopCard.appendChild(el("p",{class:"small", style:"color:var(--ok); font-weight:700", text:"✨ 최고 협동 점수 기록 갱신!"})); }
+    else if(best>0){ coopCard.appendChild(el("p",{class:"small muted", text:"지금까지 최고 협동 점수: " + best})); }
+    app.appendChild(coopCard);
+
+    // 개인 점수
+    var card = el("div",{class:"card"});
+    card.appendChild(el("h2",{text:"개인 점수"}));
+    var max = Math.max(s0, s1, 1);
+    [0,1].forEach(function(p){
+      var sc = state.scores[p];
+      var st = state.stats[p];
+      var pcls = p===0?"p1":"p2";
+      var isWinner = (s0 !== s1) && (sc === Math.max(s0,s1));
+      var row = el("div",{class:pcls, style:"margin:10px 0;"});
+      row.appendChild(el("div",{style:"display:flex; justify-content:space-between; align-items:center;"},[
+        el("span",{class:"result-name", style:"color:var(--accent)"}, [
+          document.createTextNode(state.names[p] + (isWinner ? " 👑" : ""))
+        ]),
+        el("span",{style:"font-weight:800; font-size:1.2rem;", text: sc + "점"})
+      ]));
+      var bar = el("div",{class:"bar", style:"margin:4px 0;"});
+      bar.appendChild(el("span",{style:"width:" + Math.round(sc/max*100) + "%;"}));
+      row.appendChild(bar);
+      row.appendChild(el("p",{class:"small muted", text:"맞힌 문제 " + st.cor + " / " + st.ans}));
+      card.appendChild(row);
+    });
+
+    // 승부 프레이밍(협력 우선)
+    var verdict;
+    if(s0 === s1){ verdict = "비겼어요! 똑같이 잘했네요. 그리고 함께 협동 점수 " + coop + "점을 쌓았어요."; }
+    else {
+      var w = s0 > s1 ? state.names[0] : state.names[1];
+      verdict = w + " 이(가) 한 발 앞섰어요. 그래도 진짜 점수는 같이 만든 협동 점수 " + coop + "점이죠!";
+    }
+    card.appendChild(el("p",{class:"center", style:"font-weight:700; margin-top:10px;", text: verdict}));
+    app.appendChild(card);
+
+    var row = el("div",{class:"row"});
+    row.appendChild(el("button",{class:"btn", text:"한 판 더", onclick:function(){
+      var pr = loadPrefs();
+      startGame(state.names[0], state.names[1], state.rounds, pr.grades || [3,4,5,6], state.coopFinal);
+    }}));
+    row.appendChild(el("button",{class:"btn secondary", text:"처음으로", onclick:screenStart}));
+    app.appendChild(row);
+    app.appendChild(footerEl());
+  }
+
+  // ---------- 공통 컴포넌트 ----------
+  function scorebarEl(){
+    var bar = el("div",{class:"scorebar"});
+    var curP = (state.phase === "play") ? state.turns[state.ti].player : -1;
+    [0,1].forEach(function(p){
+      var pcls = p===0?"p1":"p2";
+      var sc = el("div",{class:"sc " + pcls + (p===curP ? " turn":"")});
+      sc.appendChild(el("div",{class:"name", text: state.names[p]}));
+      sc.appendChild(el("div",{class:"pts", text: String(state.scores[p])}));
+      bar.appendChild(sc);
+    });
+    var wrap = el("div");
+    wrap.appendChild(bar);
+    wrap.appendChild(el("div",{class:"coop-pill"}, [
+      document.createTextNode("🤝 협동 점수 "),
+      el("span",{class:"ok", style:"color:var(--ok)", text: String(state.coopScore)})
+    ]));
+    return wrap;
+  }
+
+  function footerEl(){
+    return el("footer",{html:"어휘 배틀 · 둘이 함께하는 어휘 연습 · 데이터 " + POOL.length + "문항(가·라·다)"});
+  }
+
+  // ---------- 도움 찬스 차감 패치 ----------
+  // renderQuestion 의 helpBtn 클릭 시 helpsLeft 를 차감하기 위해
+  // gradePersonal 호출 흐름에서 helpUsed 를 보고 차감한다.
+  var _gradePersonal = gradePersonal;
+  gradePersonal = function(t, choice, helpUsed){
+    if(helpUsed){ state.helpsLeft[t.player] = Math.max(0, state.helpsLeft[t.player] - 1); }
+    _gradePersonal(t, choice, helpUsed);
+  };
+
+  // ---------- 시작 ----------
+  screenStart();
+})();
+</script>
+</body>
+</html>

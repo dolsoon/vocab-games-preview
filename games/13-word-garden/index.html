@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<!--
+  게임명: 단어 정원 (Word Garden)
+  전경 동기 레버: 자율성·흥미 (Free Spirit) + 공간 소유감 — 시간 압박/경쟁/점수/리더보드 전혀 없음. 혼자 가꾸는 모래상자.
+  사용 문항유형: 가·나·라(맥락문장+뜻/유의어) + 다·마(5개 문장 중 다른/어색한 것). 학습자가 학년·유형·난이도를 자유 선택.
+  match→cultivate 처리: cultivate(가꾸기)는 자율성과 "내가 키운 공간"의 소유감으로 구현.
+    맞힌 단어 하나가 정원에 식물 하나를 심음(코드로 그린 SVG/CSS 식물, 외부 이미지 없음). 유형·난이도에 따라 식물 종류/색이 달라짐.
+    정원은 스크롤해 둘러보는 살아있는 공간(평면 카드 갤러리와 구분). 식물을 누르면 그 단어 뜻이 떠오름 → 카드가 정보적 자료가 됨.
+    스스로 목표 설정(예: 이 학년 정원 가득 채우기), 성장 이정표 축하. 정원 전체를 localStorage에 저장해 세션 간 유지.
+    O/X 아이콘+글자 피드백(색만으로 정답 구분하지 않음). 외적 점수/보상 없음 — 보상은 자라나는 내 정원 그 자체.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>단어 정원</title>
+<style>
+:root{
+  /* ☀️ 햇살 정원 팔레트 — 표지 픽셀아트(따뜻한 하늘→부드러운 초록)에 맞춤 */
+  --bg:#bfe89a; --surface:#fffdf4; --surface2:#f3f8e4; --line:#cfe3a8;
+  --text:#2f3d22; --muted:#6f7d54; --brand:#7cc24a; --brand2:#9b7be8;
+  --ok:#3fae5a; --no:#e8714e; --warn:#f4b94a;
+  /* 정원 초록·햇살 액센트 */
+  --leaf:#4fb86a; --leaf2:#2f9a52; --soil:#caa56e; --soil2:#a9824f; --sky:#fdf0c4;
+  --sun:#ffd766; --petal:#f59bc4; --bloom:#ffe9a8;
+  --r:18px; --pad:18px; --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  --retro:ui-monospace,"SF Mono",Menlo,Consolas,"Courier New",monospace;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  color:var(--text); font-family:var(--font);
+  font-size:17px; line-height:1.55; -webkit-text-size-adjust:100%;
+  padding-bottom:env(safe-area-inset-bottom);
+  position:relative; min-height:100vh;
+  /* 햇살 하늘 → 부드러운 초록 잔디 그라데이션 */
+  background:
+    radial-gradient(120% 70% at 50% -8%, rgba(255,243,200,.95) 0%, rgba(255,228,160,.45) 28%, rgba(255,228,160,0) 55%),
+    linear-gradient(180deg, #bfe3f7 0%, #d8f0e6 26%, #eaf6c8 50%, #c4e89a 72%, #a9d979 100%);
+  background-attachment:fixed;
+}
+/* ☀️ 비스듬한 햇살 줄기 (start screen 위쪽에서 내려쬠) */
+.sunbeams{position:fixed; inset:0; pointer-events:none; z-index:0; overflow:hidden; mix-blend-mode:screen; opacity:.55;}
+.sunbeams::before, .sunbeams::after{content:""; position:absolute; top:-30%; left:50%; width:160%; height:120%;
+  background:repeating-linear-gradient(102deg, rgba(255,247,214,0) 0 26px, rgba(255,247,214,.55) 26px 30px, rgba(255,247,214,0) 30px 70px);
+  transform:translateX(-50%) rotate(-2deg); transform-origin:top center;
+  animation:beamSway 14s ease-in-out infinite alternate;}
+.sunbeams::after{background:repeating-linear-gradient(96deg, rgba(255,236,180,0) 0 40px, rgba(255,236,180,.4) 40px 44px, rgba(255,236,180,0) 44px 96px);
+  animation-duration:19s; opacity:.7;}
+@keyframes beamSway{from{transform:translateX(-52%) rotate(-3deg);}to{transform:translateX(-48%) rotate(1deg);}}
+/* 🦋🌸 떠다니는 장식 레이어 (꽃잎·나비·반딧불) — 비상호작용 */
+.ambient{position:fixed; inset:0; pointer-events:none; z-index:1; overflow:hidden;}
+.flo{position:absolute; top:-6%; will-change:transform; font-size:18px; line-height:1;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.12)); animation:floatDown linear infinite;}
+@keyframes floatDown{
+  0%{transform:translateY(-10vh) translateX(0) rotate(0deg); opacity:0;}
+  10%{opacity:.95;}
+  90%{opacity:.95;}
+  100%{transform:translateY(112vh) translateX(40px) rotate(320deg); opacity:0;}
+}
+@media (prefers-reduced-motion: reduce){
+  .sunbeams::before, .sunbeams::after{animation:none;}
+  .ambient{display:none;}
+}
+.wrap{max-width:760px; margin:0 auto; padding:16px 14px 96px; position:relative; z-index:2;}
+h1{font-size:25px; margin:4px 0 2px; letter-spacing:-.3px;
+  font-family:var(--retro); font-weight:800; color:#2c6b34;
+  text-shadow:1px 1px 0 #fff8d8, 2px 2px 0 rgba(95,160,70,.35);}
+.sub{color:#5a6a3c; font-size:14px; margin:0 0 14px;}
+.card{background:var(--surface); border:2px solid var(--line); border-radius:var(--r); padding:var(--pad);
+  box-shadow:0 6px 0 rgba(120,160,80,.18), 0 10px 22px rgba(95,140,60,.14);}
+.muted{color:var(--muted);}
+
+/* 🌻 표지 히어로 — 시작(선택) 화면 상단에만 */
+.hero{position:relative; border-radius:var(--r); overflow:hidden; margin:0 0 14px;
+  border:2px solid var(--line); box-shadow:0 6px 0 rgba(120,160,80,.18), 0 10px 22px rgba(95,140,60,.14);
+  aspect-ratio:5/2; image-rendering:pixelated;
+  background:url("../../assets/13-word-garden.png") center 38% / cover no-repeat, var(--sky);}
+.hero::after{content:""; position:absolute; inset:0;
+  background:linear-gradient(180deg, rgba(255,250,225,.0) 30%, rgba(255,250,225,.35) 70%, rgba(255,250,225,.8) 100%);}
+.hero .hero-cap{position:absolute; left:14px; right:14px; bottom:10px; z-index:1;
+  font-family:var(--retro); font-weight:800; font-size:14px; color:#2c6b34;
+  text-shadow:0 1px 2px #fff, 0 0 6px #fff;}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0;}
+
+/* 상단 탭 (정원 보기 / 단어 가꾸기) */
+.tabs{display:flex; gap:8px; margin:14px 0 14px;}
+.tab{flex:1; min-height:48px; border:2px solid var(--line); background:var(--surface);
+  color:var(--text); border-radius:14px; font-size:16px; font-weight:700; cursor:pointer;
+  box-shadow:0 4px 0 rgba(120,160,80,.18); transition:transform .08s ease;}
+.tab:active{transform:translateY(2px); box-shadow:0 2px 0 rgba(120,160,80,.18);}
+.tab[aria-selected="true"]{background:linear-gradient(135deg,var(--leaf2),var(--leaf)); border-color:#2f9a52; color:#fff;
+  box-shadow:0 4px 0 rgba(40,120,50,.45), 0 0 0 2px #fff inset;}
+.tab:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+
+/* 필터 칩 */
+.filter-block{margin-bottom:12px;}
+.filter-label{font-size:13px; color:var(--muted); margin:0 0 6px;}
+.chips{display:flex; flex-wrap:wrap; gap:8px;}
+.chip{min-height:44px; padding:0 14px; border-radius:99px; border:2px solid var(--line);
+  background:var(--surface2); color:var(--text); font-size:15px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;
+  font-weight:600; transition:transform .08s ease, background .15s ease;}
+.chip:active{transform:translateY(1px);}
+.chip[aria-pressed="true"]{background:linear-gradient(135deg,var(--leaf2),var(--leaf)); border-color:#2f9a52; font-weight:800; color:#fff;}
+.chip:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.chip small{color:var(--muted); font-size:12px;}
+.chip[aria-pressed="true"] small{color:#eaffe0;}
+
+.count-line{font-size:14px; color:var(--muted); margin:10px 2px 4px;}
+
+/* 버튼 — 통통한 픽셀 느낌 (눌리는 그림자) */
+.btn{min-height:48px; padding:0 18px; border-radius:14px; border:2px solid var(--line);
+  background:var(--surface2); color:var(--text); font-size:16px; font-weight:700; cursor:pointer;
+  box-shadow:0 4px 0 rgba(120,160,80,.22); transition:transform .08s ease, box-shadow .08s ease;}
+.btn:active{transform:translateY(3px); box-shadow:0 1px 0 rgba(120,160,80,.22);}
+.btn:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.btn.primary{background:linear-gradient(135deg,#5fc16e,#3f9a52); border-color:#2f9a52; color:#fff;
+  box-shadow:0 4px 0 rgba(40,120,50,.5);}
+.btn.primary:active{box-shadow:0 1px 0 rgba(40,120,50,.5);}
+.btn.ghost{background:#fff; box-shadow:0 3px 0 rgba(120,160,80,.16);}
+.btn[disabled]{opacity:.45; cursor:not-allowed; transform:none; box-shadow:0 4px 0 rgba(120,160,80,.12);}
+.btn-row{display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;}
+
+/* ===== 문제 카드 ===== */
+.q-meta{display:flex; gap:8px; flex-wrap:wrap; font-size:13px; color:var(--muted); margin-bottom:10px;}
+.q-meta span{background:var(--surface2); border:2px solid var(--line); border-radius:99px; padding:3px 10px; font-weight:600;}
+.stem{font-size:15px; color:var(--muted); margin:0 0 8px;}
+.context{font-size:19px; line-height:1.6; margin:0 0 16px; background:linear-gradient(180deg,#fffdf2,#f4f9e2);
+  border:2px solid var(--line); border-radius:14px; padding:14px 16px;}
+.context mark{background:rgba(244,185,74,.32); color:#a05a14; padding:0 3px; border-radius:5px; font-weight:800;}
+.opts{display:flex; flex-direction:column; gap:10px;}
+.opt{display:flex; align-items:flex-start; gap:12px; width:100%; text-align:left;
+  min-height:52px; padding:12px 14px; border-radius:14px; border:2px solid var(--line);
+  background:#fff; color:var(--text); font-size:17px; line-height:1.5; cursor:pointer;
+  box-shadow:0 3px 0 rgba(120,160,80,.16); transition:transform .08s ease, border-color .15s ease;}
+.opt:hover{border-color:var(--leaf); transform:translateY(-1px);}
+.opt:active{transform:translateY(1px); box-shadow:0 1px 0 rgba(120,160,80,.16);}
+.opt:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.opt .num{flex:0 0 28px; width:28px; height:28px; border-radius:99px; background:var(--surface2);
+  border:2px solid var(--line); display:inline-flex; align-items:center; justify-content:center; font-size:14px; font-weight:800; color:var(--muted);}
+.opt[data-state="correct"]{border-color:var(--ok); background:rgba(63,174,90,.16); animation:bloomPop .5s cubic-bezier(.34,1.56,.64,1);}
+.opt[data-state="wrong"]{border-color:var(--no); background:rgba(232,113,78,.12); animation:softShake .4s ease;}
+.opt[data-state="correct"] .num{background:var(--ok); color:#fff; border-color:transparent;}
+.opt[data-state="wrong"] .num{background:var(--no); color:#fff; border-color:transparent;}
+.opt[disabled]{cursor:default;}
+@keyframes bloomPop{0%{transform:scale(1);}45%{transform:scale(1.035); box-shadow:0 0 16px rgba(63,174,90,.5);}100%{transform:scale(1);}}
+@keyframes softShake{0%,100%{transform:translateX(0);}20%{transform:translateX(-5px);}40%{transform:translateX(4px);}60%{transform:translateX(-3px);}80%{transform:translateX(2px);}}
+@media (prefers-reduced-motion: reduce){
+  .opt[data-state="correct"], .opt[data-state="wrong"]{animation:none;}
+}
+
+/* 피드백 (색 단독 금지: 아이콘+글자) */
+.feedback{margin-top:16px; padding:14px 16px; border-radius:14px; border:2px solid var(--line); background:var(--surface2); display:none;}
+.feedback.show{display:block;}
+.fb-head{display:flex; align-items:center; gap:10px; font-size:18px; font-weight:800;}
+.fb-icon{font-size:22px; line-height:1;}
+.feedback.fb-ok{background:linear-gradient(180deg,#f1fbe7,#e3f6d8); border-color:#a9d97f;}
+.feedback.fb-no{background:linear-gradient(180deg,#fdf2ec,#fbe6dc); border-color:#f1c2a8;}
+.fb-ok .fb-head{color:#2c8a44;}
+.fb-no .fb-head{color:#c4552f;}
+.fb-mean{margin-top:8px; font-size:16px; line-height:1.6;}
+.fb-mean b{color:#2c8a44;}
+.fb-plant{margin-top:10px; font-size:14px; color:#a06b14; font-weight:600; display:flex; align-items:center; gap:8px;}
+
+/* ===== 정원 ===== */
+.garden-toolbar{display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
+.garden-stat{font-size:14px; color:var(--muted);}
+.garden-stat b{color:#2c8a44; font-size:20px;}
+.milestone{margin:0 0 12px; padding:12px 14px; border-radius:14px;
+  background:linear-gradient(135deg, rgba(255,215,102,.30), rgba(155,123,232,.22));
+  border:2px solid #f0d28a; font-size:15px; font-weight:600; display:flex; align-items:center; gap:10px;}
+.milestone .mi{font-size:22px;}
+
+/* 정원 땅: 살아있는 공간 — 햇살 하늘 + 따뜻한 흙, 스크롤로 둘러봄 */
+.plot{position:relative; border-radius:var(--r); overflow:hidden; border:2px solid var(--line);
+  box-shadow:inset 0 2px 10px rgba(70,110,40,.12);
+  background:linear-gradient(180deg, #cdeefb 0%, #e7f6d8 40%, #c9eaa0 52%, var(--soil) 52%, var(--soil2) 100%);
+  min-height:340px; max-height:62vh; overflow-y:auto; -webkit-overflow-scrolling:touch;}
+/* 정원 위로 떠다니는 구름 한 점 (배경 장식) */
+.plot::before{content:""; position:absolute; top:14px; left:-30%; width:46%; height:30px; z-index:0;
+  background:radial-gradient(closest-side, rgba(255,255,255,.9), rgba(255,255,255,0));
+  border-radius:50%; animation:cloudDrift 38s linear infinite;}
+@keyframes cloudDrift{from{transform:translateX(0);}to{transform:translateX(320%);}}
+.plot-inner{position:relative; padding:0; z-index:1;}
+/* 흙 이랑 한 줄 */
+.row-strip{position:relative; display:flex; flex-wrap:wrap; align-items:flex-end; gap:4px;
+  padding:30px 10px 14px; min-height:120px; border-bottom:2px solid rgba(120,85,40,.35);}
+.row-strip:nth-child(odd){background:linear-gradient(180deg, transparent 0%, transparent 40%, rgba(120,85,40,.14) 100%);}
+.row-strip::before{content:""; position:absolute; left:0; right:0; top:0; height:24px;
+  background:linear-gradient(180deg, rgba(201,234,160,.0), rgba(202,165,110,.0));}
+.empty-plot{padding:40px 18px; text-align:center; color:#5a6a3c; font-size:15px; line-height:1.7;}
+.empty-plot .big{font-size:40px; display:block; margin-bottom:8px;}
+@media (prefers-reduced-motion: reduce){ .plot::before{animation:none;} }
+
+/* 식물 한 그루 — 심으면 GROW(아래에서 솟아오름) */
+.plant{position:relative; width:58px; height:96px; border:0; background:transparent; cursor:pointer;
+  display:flex; align-items:flex-end; justify-content:center; padding:0; transform-origin:bottom center;
+  animation:grow .6s cubic-bezier(.34,1.56,.64,1) both;}
+.plant:hover{animation:sway 1.6s ease-in-out infinite;}
+.plant:focus-visible{outline:3px solid var(--warn); outline-offset:3px; border-radius:8px;}
+.plant svg{display:block; overflow:visible; filter:drop-shadow(0 3px 3px rgba(70,50,20,.28));}
+.plant .ptip{position:absolute; bottom:2px; font-size:10px; color:#2f3d22; background:rgba(255,253,240,.92);
+  border:1px solid var(--line); font-weight:700;
+  padding:1px 5px; border-radius:6px; max-width:56px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  opacity:0; transition:opacity .2s; pointer-events:none;}
+.plant:hover .ptip, .plant:focus-visible .ptip{opacity:1;}
+@keyframes grow{0%{transform:scaleY(.05) translateY(8px); opacity:0;} 55%{opacity:1; transform:scaleY(1.08) translateY(0);} 100%{transform:scaleY(1) translateY(0); opacity:1;}}
+@keyframes sway{0%,100%{transform:rotate(-2.2deg);}50%{transform:rotate(2.2deg);}}
+/* 방금 심긴 식물: 솟아오르며 반짝이는 개화(블룸) */
+.plant.justgrown{animation:grow .8s cubic-bezier(.34,1.56,.64,1) both, bloomGlow .9s ease .1s;}
+.plant.justgrown::after{content:""; position:absolute; left:50%; top:8px; width:46px; height:46px; transform:translateX(-50%);
+  border-radius:50%; pointer-events:none;
+  background:radial-gradient(closest-side, rgba(255,231,138,.95), rgba(255,231,138,0));
+  animation:sparkle .9s ease both;}
+@keyframes bloomGlow{0%,100%{filter:drop-shadow(0 3px 3px rgba(70,50,20,.28));}40%{filter:drop-shadow(0 0 14px rgba(255,215,102,.95));}}
+@keyframes sparkle{0%{opacity:0; transform:translateX(-50%) scale(.3);}40%{opacity:1; transform:translateX(-50%) scale(1.1);}100%{opacity:0; transform:translateX(-50%) scale(1.5);}}
+@media (prefers-reduced-motion: reduce){
+  .plant, .plant.justgrown, .plant:hover{animation:none !important;}
+  .plant.justgrown::after{display:none;}
+}
+
+/* 식물 상세 모달(시트) */
+.sheet-backdrop{position:fixed; inset:0; background:rgba(60,80,30,.45); display:none; z-index:40;}
+.sheet-backdrop.show{display:block;}
+.sheet{position:fixed; left:0; right:0; bottom:0; z-index:41; max-width:760px; margin:0 auto;
+  background:linear-gradient(180deg,#fffdf4,#f3f8e4); border:2px solid var(--line); border-bottom:0;
+  border-radius:22px 22px 0 0; padding:20px 18px calc(20px + env(safe-area-inset-bottom));
+  box-shadow:0 -8px 24px rgba(70,110,40,.18);
+  transform:translateY(100%); transition:transform .25s ease;}
+.sheet.show{transform:translateY(0);}
+.sheet h3{margin:0 0 4px; font-size:22px; color:#2c6b34;}
+.sheet .s-meta{font-size:13px; color:var(--muted); margin-bottom:12px; display:flex; gap:8px; flex-wrap:wrap;}
+.sheet .s-meta span{background:#fff; border:2px solid var(--line); border-radius:99px; padding:3px 10px; font-weight:600;}
+.sheet .s-ctx{background:#fff; border:2px solid var(--line); border-radius:12px; padding:12px 14px; font-size:16px; margin-bottom:10px;}
+.sheet .s-ctx mark{background:rgba(244,185,74,.32); color:#a05a14; padding:0 3px; border-radius:5px; font-weight:800;}
+.sheet .s-mean{font-size:17px; line-height:1.6;}
+.sheet .s-mean b{color:#2c8a44;}
+.sheet .s-plant{display:flex; justify-content:center; margin:6px 0 12px;}
+
+/* 토스트 / 빈 상태 */
+.toast{position:fixed; left:50%; bottom:18px; transform:translateX(-50%) translateY(20px);
+  background:#fffdf4; border:2px solid var(--leaf); color:var(--text); font-weight:600;
+  padding:12px 18px; border-radius:14px; font-size:15px; opacity:0; pointer-events:none;
+  box-shadow:0 6px 18px rgba(70,110,40,.22);
+  transition:opacity .25s, transform .25s; z-index:50; max-width:90vw; text-align:center;}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+
+.hint{font-size:13px; color:var(--muted); margin-top:8px;}
+.legend{display:flex; flex-wrap:wrap; gap:10px; font-size:13px; color:var(--muted); margin-top:10px;}
+.legend span{display:inline-flex; align-items:center; gap:5px; background:#fff; border:2px solid var(--line); border-radius:99px; padding:4px 10px; font-weight:600;}
+.legend i{width:14px; height:14px; border-radius:4px; display:inline-block;}
+
+.danger{color:var(--no);}
+.foot-note{font-size:12px; color:var(--muted); margin-top:18px; line-height:1.6;}
+hr.sep{border:0; border-top:2px dashed var(--line); margin:16px 0;}
+</style>
+</head>
+<body>
+<!-- ☀️ 비상호작용 장식 레이어 (햇살 + 떠다니는 꽃잎·나비) — JS가 읽는 id/class 없음 -->
+<div class="sunbeams" aria-hidden="true"></div>
+<div class="ambient" id="ambient-layer" aria-hidden="true"></div>
+<div class="wrap">
+  <h1>🌱 단어 정원</h1>
+  <p class="sub">맞힌 낱말 하나하나가 내 정원에 식물로 자랍니다. 무엇을 키울지는 내가 정해요. 점수도 경쟁도 없어요.</p>
+
+  <div class="tabs" role="tablist" aria-label="화면 전환">
+    <button class="tab" id="tab-grow" role="tab" aria-selected="true" aria-controls="panel-grow">🪴 단어 가꾸기</button>
+    <button class="tab" id="tab-garden" role="tab" aria-selected="false" aria-controls="panel-garden">🌳 내 정원</button>
+  </div>
+
+  <!-- ===== 가꾸기 패널 ===== -->
+  <section id="panel-grow" role="tabpanel" aria-labelledby="tab-grow">
+
+    <!-- 선택(필터) 화면 -->
+    <div id="chooser">
+      <div class="hero" role="img" aria-label="햇살 가득한 정원과 물뿌리개 친구">
+        <span class="hero-cap">🌼 햇살 아래, 낱말이 자라는 곳</span>
+      </div>
+      <div class="card">
+        <div class="filter-block">
+          <p class="filter-label">학년 — 내가 키울 정원을 골라요</p>
+          <div class="chips" id="f-grade" role="group" aria-label="학년 선택"></div>
+        </div>
+        <div class="filter-block">
+          <p class="filter-label">낱말 유형 — 어떤 식물이 자랄지 정해져요</p>
+          <div class="chips" id="f-type" role="group" aria-label="유형 선택"></div>
+        </div>
+        <div class="filter-block">
+          <p class="filter-label">난이도 — 새싹부터 큰 나무까지</p>
+          <div class="chips" id="f-band" role="group" aria-label="난이도 선택"></div>
+        </div>
+        <p class="count-line" id="pool-count" aria-live="polite"></p>
+        <div class="btn-row">
+          <button class="btn primary" id="start-btn">이 조건으로 가꾸기 시작 🌿</button>
+          <button class="btn ghost" id="reset-filter">조건 비우기</button>
+        </div>
+        <p class="hint">조건은 언제든 바꿀 수 있어요. 이미 심은 식물은 그대로 남아요.</p>
+      </div>
+    </div>
+
+    <!-- 문제 화면 -->
+    <div id="quiz" hidden>
+      <div class="card">
+        <div class="q-meta" id="q-meta"></div>
+        <p class="stem" id="q-stem"></p>
+        <div class="context" id="q-context"></div>
+        <div class="opts" id="q-opts" role="group" aria-label="보기 선택"></div>
+
+        <div class="feedback" id="q-feedback" aria-live="polite">
+          <div class="fb-head"><span class="fb-icon" id="fb-icon"></span><span id="fb-text"></span></div>
+          <div class="fb-mean" id="fb-mean"></div>
+          <div class="fb-plant" id="fb-plant"></div>
+        </div>
+
+        <div class="btn-row">
+          <button class="btn primary" id="next-btn" hidden>다음 낱말 →</button>
+          <button class="btn ghost" id="back-btn">← 조건 다시 고르기</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 정원 패널 ===== -->
+  <section id="panel-garden" role="tabpanel" aria-labelledby="tab-garden" hidden>
+    <div class="card">
+      <div class="garden-toolbar">
+        <div class="garden-stat" aria-live="polite"><b id="g-total">0</b> 그루 자랐어요</div>
+        <div class="chips" id="g-grade-filter" role="group" aria-label="정원 학년 보기"></div>
+      </div>
+      <div class="milestone" id="g-milestone" hidden></div>
+      <div class="plot" id="plot" tabindex="0" aria-label="내 정원. 식물을 눌러 단어 뜻을 볼 수 있어요.">
+        <div class="plot-inner" id="plot-inner"></div>
+      </div>
+      <div class="legend" aria-hidden="false">
+        <span><i style="background:#5fd28a"></i>꽃 (뜻풀이·맥락)</span>
+        <span><i style="background:#7c5cff"></i>나무 (유의어)</span>
+        <span><i style="background:#ffcc66"></i>해바라기 (다의어·오용)</span>
+      </div>
+      <hr class="sep">
+      <div class="btn-row">
+        <button class="btn ghost danger" id="g-clear">정원 비우기</button>
+      </div>
+      <p class="hint">정원은 이 기기에 저장돼 다음에 와도 그대로예요. 식물을 누르면 그 낱말과 뜻이 떠올라요.</p>
+    </div>
+  </section>
+
+  <p class="foot-note">단어 정원은 자율성·흥미를 키우는 모래상자 학습입니다. 정답을 맞히면 식물이 자라고, 뜻이 함께 보여 카드가 공부 자료가 됩니다. 점수·순위·시간 제한은 없습니다.</p>
+</div>
+
+<!-- 식물 상세 시트 -->
+<div class="sheet-backdrop" id="sheet-backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-word" hidden>
+  <div class="s-plant" id="sheet-plant"></div>
+  <h3 id="sheet-word"></h3>
+  <div class="s-meta" id="sheet-meta"></div>
+  <div class="s-ctx" id="sheet-ctx"></div>
+  <div class="s-mean" id="sheet-mean"></div>
+  <div class="btn-row">
+    <button class="btn primary" id="sheet-close">닫기</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+  var ITEMS = (window.VOCAB_ITEMS || []).filter(function(it){ return it && it.options && it.answer; });
+  var STORAGE_KEY = "word-garden-v1";
+
+  /* ---------- 유틸 ---------- */
+  function $(id){ return document.getElementById(id); }
+  function esc(s){
+    return String(s == null ? "" : s)
+      .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+      .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+  // context 문장에서 word를 <mark>로 강조 (escape 후 안전하게 치환)
+  function highlight(sentence, word){
+    if(!sentence) return "";
+    var safeS = esc(sentence), safeW = esc(word);
+    if(safeW && safeS.indexOf(safeW) !== -1){
+      return safeS.split(safeW).join('<mark>'+safeW+'</mark>');
+    }
+    return safeS;
+  }
+  function shuffle(arr){
+    var a = arr.slice();
+    for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; }
+    return a;
+  }
+
+  /* ---------- 정원 상태(localStorage) ---------- */
+  // garden = { plants: { itemId: {id, word, grade, type, type_name, plantedAt} }, milestones: [..] }
+  var garden = loadGarden();
+  function loadGarden(){
+    try{
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){ var p = JSON.parse(raw); if(p && p.plants) return p; }
+    }catch(e){}
+    return { plants:{}, milestones:[] };
+  }
+  function saveGarden(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(garden)); }catch(e){}
+  }
+  function plantCount(){ return Object.keys(garden.plants).length; }
+  function hasPlant(id){ return !!garden.plants[id]; }
+
+  /* ---------- 식물 종류 매핑 (유형/난이도 → 외형) ---------- */
+  // 종류: flower(꽃, 가/나) · tree(나무, 라) · sun(해바라기, 다/마). 색은 단어로 결정(일관성).
+  function plantKind(type){
+    if(type === "라") return "tree";
+    if(type === "다" || type === "마") return "sun";
+    return "flower"; // 가, 나
+  }
+  // 난이도 band 텍스트에서 성장 단계(키) 추출
+  function growthStage(band){
+    if(!band) return 1;
+    if(band.indexOf("하") !== -1) return 1;
+    if(band.indexOf("중") !== -1) return 2;
+    if(band.indexOf("상") !== -1) return 3;
+    return 1;
+  }
+  // 단어 글자로 안정적 색 인덱스
+  function hueFromWord(word){
+    var h = 0; var s = String(word||"");
+    for(var i=0;i<s.length;i++){ h = (h*31 + s.charCodeAt(i)) % 360; }
+    return h;
+  }
+  var FLOWER_PETALS = ["#5fd28a","#ff9ec7","#ffd166","#9db8ff","#ff8c66","#c79bff","#7fe0d4"];
+  function petalColor(word){
+    return FLOWER_PETALS[ hueFromWord(word) % FLOWER_PETALS.length ];
+  }
+
+  // 식물 SVG 생성 — 외부 이미지 없음, 모두 코드로 그림
+  function plantSVG(p){
+    var kind = plantKind(p.type);
+    var stage = growthStage(p.band || "");
+    var W = 58, H = 96;
+    var stemH = 30 + stage*16;          // 난이도 높을수록 키 큼
+    var baseY = H - 4;
+    var topY = baseY - stemH;
+    var sw = '<svg width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'" aria-hidden="true">';
+    var cx = W/2;
+    // 줄기
+    var stem = '<rect x="'+(cx-2)+'" y="'+topY+'" width="4" height="'+stemH+'" rx="2" fill="#2faa64"/>';
+    // 잎
+    var leaves = '<ellipse cx="'+(cx-9)+'" cy="'+(topY+stemH*0.55)+'" rx="9" ry="4.5" fill="#3fbf78" transform="rotate(-25 '+(cx-9)+' '+(topY+stemH*0.55)+')"/>'
+               + '<ellipse cx="'+(cx+9)+'" cy="'+(topY+stemH*0.4)+'" rx="9" ry="4.5" fill="#46c982" transform="rotate(25 '+(cx+9)+' '+(topY+stemH*0.4)+')"/>';
+    var head = "";
+    if(kind === "flower"){
+      var c = petalColor(p.word);
+      var pr = 9 + stage*1.5;
+      var petals = "";
+      for(var k=0;k<6;k++){
+        var ang = (Math.PI*2/6)*k;
+        var px = cx + Math.cos(ang)*pr;
+        var py = topY + Math.sin(ang)*pr;
+        petals += '<circle cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="'+(5+stage)+'" fill="'+c+'"/>';
+      }
+      head = petals + '<circle cx="'+cx+'" cy="'+topY+'" r="'+(5+stage)+'" fill="#ffd166"/>';
+    } else if(kind === "tree"){
+      // 보라 계열 둥근 수관 나무
+      var ty = topY;
+      head = '<circle cx="'+cx+'" cy="'+ty+'" r="'+(13+stage*2)+'" fill="#7c5cff"/>'
+           + '<circle cx="'+(cx-9)+'" cy="'+(ty+5)+'" r="'+(9+stage)+'" fill="#9277ff"/>'
+           + '<circle cx="'+(cx+9)+'" cy="'+(ty+5)+'" r="'+(9+stage)+'" fill="#6a4cff"/>';
+      stem = '<rect x="'+(cx-3)+'" y="'+topY+'" width="6" height="'+stemH+'" rx="2" fill="#6b4a2e"/>';
+      leaves = "";
+    } else { // sun (해바라기)
+      var rr = 10 + stage*1.5;
+      var rays = "";
+      for(var r=0;r<12;r++){
+        var a = (Math.PI*2/12)*r;
+        var x1 = cx + Math.cos(a)*rr, y1 = topY + Math.sin(a)*rr;
+        var x2 = cx + Math.cos(a)*(rr+7), y2 = topY + Math.sin(a)*(rr+7);
+        rays += '<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="#ffcc66" stroke-width="4" stroke-linecap="round"/>';
+      }
+      head = rays + '<circle cx="'+cx+'" cy="'+topY+'" r="'+rr+'" fill="#ffcc66"/>'
+                  + '<circle cx="'+cx+'" cy="'+topY+'" r="'+(rr*0.55)+'" fill="#7a4a18"/>';
+    }
+    sw += stem + leaves + head + '</svg>';
+    return sw;
+  }
+
+  /* ---------- 필터 / 선택 상태 ---------- */
+  var GRADES = [3,4,5,6];
+  var TYPES = [
+    {k:"가", label:"뜻풀이"}, {k:"나", label:"맥락의미"},
+    {k:"라", label:"유의어"}, {k:"다", label:"다의어"}, {k:"마", label:"오용찾기"}
+  ];
+  var BANDS = [
+    {k:"하", label:"새싹"}, {k:"중", label:"자람"}, {k:"상", label:"큰나무"}
+  ];
+  var sel = { grade:null, type:null, band:null };
+
+  function buildChip(text, sub, pressed){
+    return '<button class="chip" role="button" aria-pressed="'+(pressed?"true":"false")+'">'
+      + esc(text) + (sub ? ' <small>'+esc(sub)+'</small>' : '') + '</button>';
+  }
+
+  function renderFilters(){
+    // 학년
+    var g = $("f-grade"); g.innerHTML = "";
+    GRADES.forEach(function(gr){
+      var n = ITEMS.filter(function(it){return it.grade===gr;}).length;
+      g.insertAdjacentHTML("beforeend", buildChip(gr+"학년", n+"개", sel.grade===gr));
+    });
+    bindChips(g, GRADES, "grade");
+    // 유형
+    var t = $("f-type"); t.innerHTML = "";
+    TYPES.forEach(function(ty){
+      var n = ITEMS.filter(function(it){return it.type===ty.k;}).length;
+      t.insertAdjacentHTML("beforeend", buildChip(ty.label, n+"개", sel.type===ty.k));
+    });
+    bindChips(t, TYPES.map(function(x){return x.k;}), "type");
+    // 난이도
+    var b = $("f-band"); b.innerHTML = "";
+    BANDS.forEach(function(bd){
+      b.insertAdjacentHTML("beforeend", buildChip(bd.label, null, sel.band===bd.k));
+    });
+    bindChips(b, BANDS.map(function(x){return x.k;}), "band");
+    updatePoolCount();
+  }
+
+  function bindChips(container, values, key){
+    var btns = container.querySelectorAll(".chip");
+    btns.forEach(function(btn, i){
+      btn.addEventListener("click", function(){
+        // 토글: 같은 값 누르면 해제(전체)
+        sel[key] = (sel[key] === values[i]) ? null : values[i];
+        renderFilters();
+      });
+    });
+  }
+
+  function pool(){
+    return ITEMS.filter(function(it){
+      if(sel.grade && it.grade !== sel.grade) return false;
+      if(sel.type && it.type !== sel.type) return false;
+      if(sel.band){
+        var band = it.difficulty_band || "";
+        if(band.indexOf(sel.band) === -1) return false;
+      }
+      return true;
+    });
+  }
+  function updatePoolCount(){
+    var p = pool();
+    var unplanted = p.filter(function(it){return !hasPlant(it.id);}).length;
+    var msg = "고른 조건에 낱말 " + p.length + "개";
+    if(p.length>0){ msg += " · 아직 안 심은 것 " + unplanted + "개"; }
+    $("pool-count").textContent = msg;
+    $("start-btn").disabled = p.length === 0;
+  }
+
+  /* ---------- 퀴즈 진행 ---------- */
+  var queue = [];     // 이번 세션에서 풀 항목 id 큐
+  var current = null; // 현재 item
+  var answered = false;
+
+  function startQuiz(){
+    var p = pool();
+    if(p.length === 0) return;
+    // 아직 안 심은 것 우선, 다 심었으면 전체에서 복습
+    var fresh = p.filter(function(it){return !hasPlant(it.id);});
+    var base = fresh.length ? fresh : p;
+    queue = shuffle(base).map(function(it){return it.id;});
+    $("chooser").hidden = true;
+    $("quiz").hidden = false;
+    nextQuestion();
+  }
+
+  function itemById(id){
+    for(var i=0;i<ITEMS.length;i++){ if(ITEMS[i].id===id) return ITEMS[i]; }
+    return null;
+  }
+
+  function nextQuestion(){
+    answered = false;
+    $("q-feedback").className = "feedback";
+    $("next-btn").hidden = true;
+    if(queue.length === 0){
+      // 이 조건 정원 가득 — 축하
+      finishPool();
+      return;
+    }
+    var id = queue.shift();
+    current = itemById(id);
+    if(!current){ nextQuestion(); return; }
+    renderQuestion(current);
+  }
+
+  function renderQuestion(it){
+    var typeLabel = (TYPES.filter(function(t){return t.k===it.type;})[0]||{}).label || it.type;
+    $("q-meta").innerHTML = '<span>'+esc(it.grade)+'학년</span><span>'+esc(typeLabel)+'</span><span>'+esc(it.difficulty_band||"")+'</span>';
+    $("q-stem").textContent = it.stem || "";
+
+    var ctxEl = $("q-context");
+    if(it.context){
+      ctxEl.innerHTML = highlight(it.context, it.word);
+      ctxEl.hidden = false;
+    } else {
+      // 다/마: 보기 자체가 문장. 위에 대상 낱말만 안내.
+      ctxEl.innerHTML = '대상 낱말: <mark>'+esc(it.word)+'</mark>';
+      ctxEl.hidden = false;
+    }
+
+    var opts = $("q-opts");
+    opts.innerHTML = "";
+    var isSentenceOpt = !it.context; // 다/마 → 보기 문장 안의 word 강조
+    it.options.forEach(function(optText, idx){
+      var n = idx+1;
+      var inner = isSentenceOpt ? highlight(optText, it.word) : esc(optText);
+      var html = '<button class="opt" data-idx="'+n+'">'
+               + '<span class="num">'+n+'</span>'
+               + '<span class="opt-text">'+inner+'</span></button>';
+      opts.insertAdjacentHTML("beforeend", html);
+    });
+    opts.querySelectorAll(".opt").forEach(function(btn){
+      btn.addEventListener("click", function(){ choose(parseInt(btn.getAttribute("data-idx"),10), btn); });
+    });
+    // 첫 보기로 포커스 이동(키보드)
+    var first = opts.querySelector(".opt");
+    if(first) first.focus();
+  }
+
+  function choose(n, btn){
+    if(answered) return;
+    answered = true;
+    var it = current;
+    var correct = (n === it.answer);
+    var opts = $("q-opts").querySelectorAll(".opt");
+    opts.forEach(function(b){
+      b.disabled = true;
+      var bi = parseInt(b.getAttribute("data-idx"),10);
+      if(bi === it.answer) b.setAttribute("data-state","correct");
+      else if(bi === n && !correct) b.setAttribute("data-state","wrong");
+    });
+
+    var fb = $("q-feedback");
+    var meaning = it.options[it.answer-1];
+    if(correct){
+      fb.className = "feedback show fb-ok";
+      $("fb-icon").textContent = "⭕";
+      $("fb-text").textContent = "맞았어요!";
+      // 정원에 심기
+      var newlyPlanted = !hasPlant(it.id);
+      plant(it);
+      $("fb-mean").innerHTML = meaningLine(it);
+      $("fb-plant").innerHTML = newlyPlanted
+        ? '🌱 <span>정원에 ' + plantNounFor(it.type) + ' 한 그루가 자랐어요!</span>'
+        : '🌿 <span>이미 정원에 있는 낱말이에요. 다시 한번 익혔어요.</span>';
+    } else {
+      fb.className = "feedback show fb-no";
+      $("fb-icon").textContent = "❌";
+      $("fb-text").textContent = "다른 답이에요";
+      $("fb-mean").innerHTML = meaningLine(it);
+      $("fb-plant").innerHTML = '🪴 <span>다음에 다시 만나면 심을 수 있어요. 천천히 익혀요.</span>';
+    }
+    $("next-btn").hidden = false;
+    $("next-btn").focus();
+    updatePoolCount();
+  }
+
+  function meaningLine(it){
+    var meaning = esc(it.options[it.answer-1]);
+    if(it.type === "다"){
+      return '낱말 <b>'+esc(it.word)+'</b> — 정답 보기는 나머지와 <b>뜻이 다른</b> 문장이에요.<br>정답: '+meaning;
+    }
+    if(it.type === "마"){
+      return '낱말 <b>'+esc(it.word)+'</b> — 정답 보기는 쓰임이 <b>어색한</b> 문장이에요.<br>정답: '+meaning;
+    }
+    if(it.type === "라"){
+      return '낱말 <b>'+esc(it.word)+'</b> 과(와) 뜻이 비슷한 말: <b>'+meaning+'</b>';
+    }
+    return '낱말 <b>'+esc(it.word)+'</b> 의 뜻: <b>'+meaning+'</b>';
+  }
+
+  function plantNounFor(type){
+    var k = plantKind(type);
+    if(k==="tree") return "나무";
+    if(k==="sun") return "해바라기";
+    return "꽃";
+  }
+
+  function plant(it){
+    if(!garden.plants[it.id]){
+      garden.plants[it.id] = {
+        id: it.id, word: it.word, grade: it.grade,
+        type: it.type, type_name: it.type_name,
+        band: it.difficulty_band || "",
+        context: it.context || null,
+        meaning: it.options[it.answer-1] || "",
+        plantedAt: Date.now()
+      };
+      saveGarden();
+      checkMilestone();
+    }
+    $("g-total").textContent = plantCount();
+  }
+
+  function finishPool(){
+    $("q-feedback").className = "feedback show fb-ok";
+    $("fb-icon").textContent = "🎉";
+    $("fb-text").textContent = "이 조건의 정원을 다 가꿨어요!";
+    $("q-meta").innerHTML = "";
+    $("q-stem").textContent = "";
+    $("q-context").hidden = true;
+    $("q-opts").innerHTML = "";
+    $("fb-mean").innerHTML = "고른 조건의 낱말을 모두 심었어요. 다른 학년·유형을 골라 정원을 더 넓혀볼까요?";
+    $("fb-plant").innerHTML = '🌳 <span>지금까지 모두 ' + plantCount() + '그루를 키웠어요.</span>';
+    $("next-btn").hidden = true;
+    showToast("정원 한 구역을 가득 채웠어요 🌷");
+  }
+
+  /* ---------- 이정표(milestone) ---------- */
+  var MILESTONES = [
+    {n:1,  msg:"첫 식물을 심었어요! 정원이 시작됐어요 🌱"},
+    {n:5,  msg:"다섯 그루! 작은 화단이 생겼어요 🌼"},
+    {n:10, msg:"열 그루를 넘었어요. 정원이 푸르러져요 🌿"},
+    {n:25, msg:"스물다섯 그루! 멋진 꽃밭이에요 🌸"},
+    {n:50, msg:"쉰 그루! 울창한 정원이 됐어요 🌳"},
+    {n:100,msg:"백 그루! 정원이 숲이 되어가요 🏞️"}
+  ];
+  function checkMilestone(){
+    var c = plantCount();
+    MILESTONES.forEach(function(m){
+      if(c === m.n && garden.milestones.indexOf(m.n) === -1){
+        garden.milestones.push(m.n);
+        saveGarden();
+        showToast(m.msg);
+        showMilestoneBanner(m.msg);
+      }
+    });
+  }
+  function showMilestoneBanner(msg){
+    var el = $("g-milestone");
+    el.innerHTML = '<span class="mi">🏅</span><span>'+esc(msg)+'</span>';
+    el.hidden = false;
+  }
+
+  /* ---------- 정원 렌더 ---------- */
+  var gardenGradeFilter = null;
+  function renderGardenFilter(){
+    var c = $("g-grade-filter"); c.innerHTML = "";
+    var all = '<button class="chip" role="button" aria-pressed="'+(gardenGradeFilter===null?"true":"false")+'">전체</button>';
+    c.insertAdjacentHTML("beforeend", all);
+    GRADES.forEach(function(gr){
+      var n = Object.keys(garden.plants).filter(function(id){return garden.plants[id].grade===gr;}).length;
+      c.insertAdjacentHTML("beforeend", buildChip(gr+"학년", n+"", gardenGradeFilter===gr));
+    });
+    var btns = c.querySelectorAll(".chip");
+    btns[0].addEventListener("click", function(){ gardenGradeFilter=null; renderGarden(); });
+    GRADES.forEach(function(gr,i){
+      btns[i+1].addEventListener("click", function(){
+        gardenGradeFilter = (gardenGradeFilter===gr)?null:gr; renderGarden();
+      });
+    });
+  }
+
+  var justGrownId = null; // 방금 심은 식물 강조
+  function renderGarden(){
+    renderGardenFilter();
+    $("g-total").textContent = plantCount();
+    var inner = $("plot-inner");
+    var ids = Object.keys(garden.plants);
+    if(gardenGradeFilter){ ids = ids.filter(function(id){return garden.plants[id].grade===gardenGradeFilter;}); }
+    // 심은 순서대로
+    ids.sort(function(a,b){ return garden.plants[a].plantedAt - garden.plants[b].plantedAt; });
+
+    if(ids.length === 0){
+      inner.innerHTML = '<div class="empty-plot"><span class="big">🌱</span>'
+        + (plantCount()===0
+            ? '아직 빈 땅이에요.<br>“단어 가꾸기”에서 낱말을 맞히면 여기에 식물이 자라요.'
+            : '이 학년에는 아직 심은 식물이 없어요.<br>다른 학년을 보거나 더 가꿔보세요.')
+        + '</div>';
+      return;
+    }
+    // 이랑(row) 단위로 묶어 살아있는 땅처럼 — 한 줄에 약 8그루
+    var perRow = 8;
+    var html = "";
+    for(var r=0; r<ids.length; r+=perRow){
+      html += '<div class="row-strip">';
+      var slice = ids.slice(r, r+perRow);
+      slice.forEach(function(id){
+        var p = garden.plants[id];
+        var grown = (id === justGrownId) ? " justgrown" : "";
+        html += '<button class="plant'+grown+'" data-id="'+esc(id)+'" '
+              + 'aria-label="'+esc(p.word)+', '+esc(p.grade)+'학년 식물. 누르면 뜻을 봐요.">'
+              + plantSVG(p)
+              + '<span class="ptip">'+esc(p.word)+'</span></button>';
+      });
+      html += '</div>';
+    }
+    inner.innerHTML = html;
+    inner.querySelectorAll(".plant").forEach(function(btn){
+      btn.addEventListener("click", function(){ openSheet(btn.getAttribute("data-id")); });
+    });
+    justGrownId = null;
+  }
+
+  /* ---------- 식물 상세 시트 ---------- */
+  var lastFocus = null;
+  function openSheet(id){
+    var p = garden.plants[id];
+    if(!p) return;
+    lastFocus = document.activeElement;
+    $("sheet-plant").innerHTML = plantSVG(p);
+    $("sheet-word").textContent = p.word;
+    var typeLabel = (TYPES.filter(function(t){return t.k===p.type;})[0]||{}).label || p.type;
+    $("sheet-meta").innerHTML = '<span>'+esc(p.grade)+'학년</span><span>'+esc(typeLabel)+'</span><span>'+esc(p.band||"")+'</span>';
+    var ctxEl = $("sheet-ctx");
+    if(p.context){ ctxEl.innerHTML = highlight(p.context, p.word); ctxEl.hidden=false; }
+    else { ctxEl.innerHTML = '대상 낱말: <mark>'+esc(p.word)+'</mark>'; ctxEl.hidden=false; }
+    var mean = esc(p.meaning);
+    var mlabel = (p.type==="라") ? "비슷한 말" : (p.type==="다"||p.type==="마") ? "정답 문장" : "뜻";
+    $("sheet-mean").innerHTML = '<b>'+esc(mlabel)+'</b> · ' + mean;
+    $("sheet-backdrop").classList.add("show");
+    var sh = $("sheet"); sh.hidden=false;
+    requestAnimationFrame(function(){ sh.classList.add("show"); });
+    $("sheet-close").focus();
+  }
+  function closeSheet(){
+    var sh = $("sheet");
+    sh.classList.remove("show");
+    $("sheet-backdrop").classList.remove("show");
+    setTimeout(function(){ sh.hidden=true; }, 220);
+    if(lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+
+  /* ---------- 토스트 ---------- */
+  var toastTimer = null;
+  function showToast(msg){
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 2600);
+  }
+
+  /* ---------- 탭 전환 ---------- */
+  function switchTab(which){
+    var grow = which==="grow";
+    $("tab-grow").setAttribute("aria-selected", grow?"true":"false");
+    $("tab-garden").setAttribute("aria-selected", grow?"false":"true");
+    $("panel-grow").hidden = !grow;
+    $("panel-garden").hidden = grow;
+    if(!grow) renderGarden();
+  }
+
+  /* ---------- 이벤트 바인딩 ---------- */
+  $("tab-grow").addEventListener("click", function(){ switchTab("grow"); });
+  $("tab-garden").addEventListener("click", function(){ switchTab("garden"); });
+  $("start-btn").addEventListener("click", startQuiz);
+  $("reset-filter").addEventListener("click", function(){ sel={grade:null,type:null,band:null}; renderFilters(); });
+  $("next-btn").addEventListener("click", nextQuestion);
+  $("back-btn").addEventListener("click", function(){
+    $("quiz").hidden = true; $("chooser").hidden = false; updatePoolCount();
+  });
+  // 심고 정원 보러가기: next 후 정원 탭에서 방금 식물 강조
+  $("sheet-close").addEventListener("click", closeSheet);
+  $("sheet-backdrop").addEventListener("click", closeSheet);
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && !$("sheet").hidden){ closeSheet(); }
+  });
+  $("g-clear").addEventListener("click", function(){
+    if(plantCount()===0){ showToast("정원이 이미 비어 있어요."); return; }
+    var ok = window.confirm("정원의 모든 식물을 지울까요? 이 동작은 되돌릴 수 없어요.");
+    if(ok){
+      garden = { plants:{}, milestones:[] };
+      saveGarden();
+      $("g-milestone").hidden = true;
+      gardenGradeFilter = null;
+      renderGarden();
+      showToast("정원을 비웠어요. 다시 처음부터 가꿔요 🌱");
+    }
+  });
+
+  /* ---------- 심은 직후 정원에서 강조하도록: plant 시 id 기억 ---------- */
+  var _origPlant = plant;
+  plant = function(it){
+    var wasNew = !hasPlant(it.id);
+    _origPlant(it);
+    if(wasNew) justGrownId = it.id;
+  };
+
+  /* ---------- 초기화 ---------- */
+  function init(){
+    if(ITEMS.length === 0){
+      $("pool-count").innerHTML = '<span class="danger">낱말 데이터를 불러오지 못했어요. items.js 경로를 확인하세요.</span>';
+      $("start-btn").disabled = true;
+      return;
+    }
+    renderFilters();
+    $("g-total").textContent = plantCount();
+    // 마지막 이정표 배너 복원
+    if(garden.milestones && garden.milestones.length){
+      var top = Math.max.apply(null, garden.milestones);
+      var m = MILESTONES.filter(function(x){return x.n===top;})[0];
+      if(m) showMilestoneBanner(m.msg);
+    }
+  }
+  init();
+})();
+</script>
+
+<!-- 🦋🌸 장식 전용 스크립트 — 게임 로직과 완전 분리. #ambient-layer(신규 id)에만 씀 -->
+<script>
+(function(){
+  "use strict";
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var layer = document.getElementById("ambient-layer");
+  if(!layer || reduce) return;
+  // 표지 분위기: 꽃잎·나비·반딧불이 살랑살랑 떨어짐
+  var GLYPHS = ["🌸","🌼","🦋","✿","❀","🍃","🌷"];
+  var COUNT = 14;
+  for(var i=0;i<COUNT;i++){
+    var s = document.createElement("span");
+    s.className = "flo";
+    s.textContent = GLYPHS[i % GLYPHS.length];
+    var left = Math.random()*100;
+    var dur = 13 + Math.random()*14;        // 13~27s
+    var delay = -Math.random()*dur;          // 화면 곳곳에서 이미 떨어지는 중
+    var size = 13 + Math.random()*14;        // 13~27px
+    s.style.left = left.toFixed(2) + "vw";
+    s.style.fontSize = size.toFixed(0) + "px";
+    s.style.animationDuration = dur.toFixed(1) + "s";
+    s.style.animationDelay = delay.toFixed(1) + "s";
+    s.style.opacity = (0.55 + Math.random()*0.4).toFixed(2);
+    layer.appendChild(s);
+  }
+})();
+</script>
+</body>
+</html>

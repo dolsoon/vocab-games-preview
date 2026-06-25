@@ -1,0 +1,427 @@
+<!doctype html>
+<!--
+  게임명: 실생활 퀘스트 (Real-Life Utility Quest)
+  전경 동기 레버: 확인된 조절/유용성 가치 (Philanthropist) — 단어가 실생활에서 "쓸모"가 있다는 가치를 전경에 둠. 연속선상 내면화된 끝.
+  사용 문항유형: 가(뜻풀이-명사개념)·나(맥락의미-용언)·라(유의어) → 맥락문장 보유, 빈칸 생산·친구에게 설명하기에 사용. 마(오용탐지) → 5문장 중 어색한 쓰임 판단(실생활 쓰임 판단).
+  연구 위치: 이 게임은 본 연구의 인식(recognition) → 산출(production) 전이(transfer) 트랙이다.
+  정직한 설계 주석: 문항 은행은 객관식(수용형)이다. 이 게임은 빈칸을 직접 입력하게 하여 산출 쪽으로 한 걸음 밀어준다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>실생활 퀘스트</title>
+<script src="../../data/items.js"></script>
+<style>
+  :root{
+    --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+    --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+    --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+    --r:16px; --pad:18px;
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--text); font-family:var(--font);
+    line-height:1.55; -webkit-text-size-adjust:100%;
+    min-height:100vh; min-height:100dvh;
+  }
+  .wrap{max-width:560px; margin:0 auto; padding:16px 14px calc(28px + env(safe-area-inset-bottom));}
+  h1{font-size:1.55rem; margin:.2em 0 .05em;}
+  .sub{color:var(--muted); font-size:.95rem; margin:0 0 14px;}
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:var(--pad); margin:12px 0;}
+  .hidden{display:none !important;}
+
+  /* 상단 진행 막대 (보상 = 완료한 미션 + 도움을 준 횟수) */
+  .meters{display:flex; gap:10px; margin:6px 0 4px;}
+  .meter{flex:1; background:var(--surface2); border:1px solid var(--line); border-radius:14px; padding:10px 12px; text-align:center;}
+  .meter .num{font-size:1.5rem; font-weight:800; line-height:1.1;}
+  .meter .lbl{font-size:.8rem; color:var(--muted); margin-top:2px;}
+
+  /* 버튼 */
+  button{font-family:inherit; cursor:pointer;}
+  .btn{
+    display:block; width:100%; min-height:52px; border-radius:14px; border:1px solid var(--line);
+    background:var(--surface2); color:var(--text); font-size:1.08rem; font-weight:600;
+    padding:12px 14px; margin:10px 0; text-align:center;
+    transition:transform .08s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:hover{border-color:var(--brand);}
+  .btn:active{transform:scale(.985);}
+  .btn:focus-visible{outline:3px solid var(--brand); outline-offset:2px;}
+  .btn.primary{background:linear-gradient(135deg,var(--ok),#2fb87c); border-color:transparent; color:#06231a;}
+  .btn.brand{background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent; color:#fff;}
+  .btn.ghost{background:transparent;}
+  .btn[disabled]{opacity:.5; cursor:not-allowed;}
+  .btnrow{display:flex; gap:10px;}
+  .btnrow .btn{flex:1;}
+
+  /* 미션 선택 카드 */
+  .quest{display:flex; align-items:flex-start; gap:12px; text-align:left;}
+  .quest .ic{font-size:1.7rem; line-height:1; flex:0 0 auto;}
+  .quest .t{font-size:1.12rem; font-weight:700;}
+  .quest .d{font-size:.9rem; color:var(--muted); margin-top:2px; font-weight:400;}
+
+  /* 시나리오 / 문장 */
+  .scene{background:var(--surface2); border:1px dashed var(--line); border-radius:12px; padding:12px 14px; color:var(--warn); font-size:.95rem; margin-bottom:10px;}
+  .sentence{font-size:1.28rem; line-height:1.8; margin:8px 0 4px;}
+  .blank{display:inline-block; min-width:84px; border-bottom:3px solid var(--brand); color:var(--brand); font-weight:800; text-align:center; padding:0 6px;}
+  .clue{margin:14px 0 6px;}
+  .clue .label{font-size:.85rem; color:var(--muted); display:block; margin-bottom:4px;}
+  .clue .meaning{font-size:1.18rem; font-weight:700; color:var(--text); background:var(--surface2); border-left:4px solid var(--ok); border-radius:8px; padding:10px 12px;}
+
+  /* 입력 */
+  label.fieldlabel{display:block; font-size:.9rem; color:var(--muted); margin:14px 0 6px;}
+  input[type=text], textarea{
+    width:100%; font-family:inherit; font-size:1.18rem; color:var(--text);
+    background:var(--surface2); border:1px solid var(--line); border-radius:12px; padding:14px;
+  }
+  input[type=text]:focus, textarea:focus{outline:3px solid var(--brand); outline-offset:1px; border-color:var(--brand);}
+  textarea{min-height:96px; resize:vertical; line-height:1.6;}
+
+  /* 입력방식 토글 */
+  .toggle{display:flex; gap:8px; margin:6px 0 4px;}
+  .toggle button{
+    flex:1; min-height:44px; border-radius:12px; border:1px solid var(--line);
+    background:transparent; color:var(--muted); font-size:.98rem; font-weight:600;
+  }
+  .toggle button[aria-pressed="true"]{background:var(--surface2); color:var(--text); border-color:var(--brand);}
+  .toggle button:focus-visible{outline:3px solid var(--brand); outline-offset:2px;}
+
+  /* 단어 후보 (골라보기) */
+  .choices{display:flex; flex-wrap:wrap; gap:10px; margin-top:6px;}
+  .choices .btn{flex:1 1 calc(50% - 5px); min-width:120px; margin:0;}
+
+  /* 피드백 */
+  .fb{border-radius:12px; padding:14px; margin-top:14px; font-size:1.05rem; display:flex; gap:10px; align-items:flex-start;}
+  .fb .ic{font-size:1.4rem; line-height:1; flex:0 0 auto;}
+  .fb.ok{background:rgba(62,207,142,.12); border:1px solid var(--ok);}
+  .fb.near{background:rgba(255,204,102,.12); border:1px solid var(--warn);}
+  .fb.no{background:rgba(255,107,107,.12); border:1px solid var(--no);}
+  .fb .ans{font-weight:800;}
+  .reveal{margin-top:12px; background:var(--surface2); border:1px solid var(--line); border-radius:12px; padding:12px 14px;}
+  .reveal .label{font-size:.82rem; color:var(--muted); display:block; margin-bottom:4px;}
+  .reveal .v{font-size:1.1rem;}
+
+  .pill{display:inline-block; font-size:.78rem; color:var(--muted); background:var(--surface2); border:1px solid var(--line); border-radius:999px; padding:3px 10px; margin-bottom:8px;}
+  .center{text-align:center;}
+  .link{background:none; border:none; color:var(--brand); font-size:.9rem; text-decoration:underline; padding:6px; min-height:44px;}
+  a.link{display:inline-block;}
+  .foot{color:var(--muted); font-size:.8rem; text-align:center; margin-top:18px; line-height:1.6;}
+  .sr-only{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>실생활 퀘스트</h1>
+  <p class="sub">배운 낱말을 진짜 쓸 수 있게, 한 걸음씩 직접 만들어 봐요.</p>
+
+  <div class="meters" aria-live="polite">
+    <div class="meter"><div class="num" id="mDone">0</div><div class="lbl">완료한 미션</div></div>
+    <div class="meter"><div class="num" id="mHelp">0</div><div class="lbl">도움을 준 횟수</div></div>
+  </div>
+
+  <!-- ===== 미션 고르기 화면 ===== -->
+  <section id="screenMenu" class="card" aria-label="미션 고르기">
+    <p class="sub" style="margin-bottom:6px;">오늘의 미션을 골라 보세요.</p>
+
+    <button class="btn ghost quest" data-mode="fill">
+      <span class="ic" aria-hidden="true">✏️</span>
+      <span><span class="t">빈칸 채우기</span><span class="d">뜻을 보고 알맞은 낱말을 직접 떠올려 채워요.</span></span>
+    </button>
+    <button class="btn ghost quest" data-mode="teach">
+      <span class="ic" aria-hidden="true">🤝</span>
+      <span><span class="t">친구에게 설명하기</span><span class="d">낱말을 친구가 알아듣게 한 문장으로 설명해요.</span></span>
+    </button>
+    <button class="btn ghost quest" data-mode="judge">
+      <span class="ic" aria-hidden="true">🔎</span>
+      <span><span class="t">실생활 쓰임 판단</span><span class="d">다섯 문장 중 낱말이 어색하게 쓰인 것을 찾아요.</span></span>
+    </button>
+
+    <div class="btnrow" style="margin-top:14px;">
+      <button class="btn ghost" id="gradeBtn" aria-label="학년 고르기">학년: 전체</button>
+    </div>
+    <p class="foot" style="margin-top:10px;">점수도 순위도 없어요. 미션을 끝내고, 친구를 도운 만큼 쓸모가 쌓여요.</p>
+  </section>
+
+  <!-- ===== 미션 진행 화면 ===== -->
+  <section id="screenPlay" class="card hidden" aria-label="미션 진행" aria-live="polite"></section>
+
+  <div id="navRow" class="hidden">
+    <button class="link" id="backBtn">← 미션 고르기로</button>
+  </div>
+
+  <p class="foot" id="emptyNote"></p>
+</div>
+
+<script>
+"use strict";
+(function(){
+  var ALL = (window.VOCAB_ITEMS || []).slice();
+  var $ = function(s, r){ return (r||document).querySelector(s); };
+
+  // ---------- 저장 (localStorage; 진행만 저장) ----------
+  var LS = "utilityQuest.v1";
+  var state = { done:0, help:0, grade:0 }; // grade 0 = 전체
+  try{
+    var raw = localStorage.getItem(LS);
+    if(raw){ var s = JSON.parse(raw); if(s && typeof s==="object"){
+      state.done = s.done|0; state.help = s.help|0; state.grade = s.grade|0;
+    }}
+  }catch(e){}
+  function save(){ try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){} }
+  function renderMeters(){ $("#mDone").textContent = state.done; $("#mHelp").textContent = state.help; }
+
+  // ---------- 유틸 ----------
+  function norm(s){ return (s==null?"":String(s)).trim().replace(/\s+/g," "); }
+  function nospace(s){ return norm(s).replace(/\s+/g,""); }
+  function rand(n){ return Math.floor(Math.random()*n); }
+  function pick(arr){ return arr[rand(arr.length)]; }
+  function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=rand(i+1); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+  function esc(s){ return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+
+  // 문장 안의 word를 빈칸으로. word가 정확히 안 보이면 끝에 빈칸 안내.
+  function blankSentence(ctx, word){
+    var safe = esc(ctx);
+    var idx = ctx.indexOf(word);
+    if(idx >= 0){
+      return esc(ctx.slice(0, idx)) + '<span class="blank" aria-label="빈칸">____</span>' + esc(ctx.slice(idx+word.length));
+    }
+    return safe + ' <span class="blank" aria-label="빈칸">____</span>';
+  }
+
+  // 실생활 시나리오: 맥락문장에서 가볍게 분위기만 잡아 줌 (문항에서 생성)
+  var SCENES = [
+    "쉬는 시간, 친구와 이야기하다가…",
+    "수업 중 선생님 말씀을 듣다가…",
+    "집에서 가족과 함께 있을 때…",
+    "문구점이나 도서관에 갔을 때…",
+    "친구와 약속을 정하다가…",
+    "일기를 쓰려고 오늘 일을 떠올리다가…"
+  ];
+  function sceneFor(item){ return SCENES[(item.seq + item.grade) % SCENES.length]; }
+
+  // ---------- 데이터 풀 ----------
+  function inGrade(i){ return state.grade===0 || i.grade===state.grade; }
+  function ctxPool(){ return ALL.filter(function(i){ return i.context && (i.type==="가"||i.type==="나"||i.type==="라"); }); }
+  function judgePool(){ return ALL.filter(function(i){ return i.type==="마" && i.options && i.options.length>=4; }); }
+
+  function poolFor(mode){
+    var p = (mode==="judge") ? judgePool() : ctxPool();
+    var g = p.filter(inGrade);
+    return g.length ? g : p; // 해당 학년에 없으면 전체로 폴백
+  }
+
+  // 골라보기용 방해 단어: 다른 문항의 word 중 길이 비슷한 것 우선
+  function distractorWords(target){
+    var tlen = nospace(target.word).length;
+    var cand = ctxPool().filter(function(i){ return i.word && i.word!==target.word; });
+    var words = {};
+    cand.forEach(function(i){ words[i.word]=Math.abs(nospace(i.word).length - tlen); });
+    var keys = Object.keys(words);
+    keys = shuffle(keys).sort(function(a,b){ return words[a]-words[b]; });
+    var out=[]; for(var k=0;k<keys.length && out.length<3;k++){ out.push(keys[k]); }
+    return out;
+  }
+
+  // ---------- 화면 전환 ----------
+  var play = $("#screenPlay"), menu = $("#screenMenu"), navRow = $("#navRow");
+  function showMenu(){ play.classList.add("hidden"); navRow.classList.add("hidden"); menu.classList.remove("hidden"); $("#emptyNote").textContent=""; window.scrollTo(0,0); }
+  function showPlay(html){ menu.classList.add("hidden"); play.innerHTML=html; play.classList.remove("hidden"); navRow.classList.remove("hidden"); window.scrollTo(0,0); }
+
+  // 미션 완료 처리 후 "다음 미션" 줄 붙이기
+  function nextRow(mode, helped){
+    return '<div class="btnrow" style="margin-top:16px;">' +
+      '<button class="btn primary" id="nextBtn">다음 미션 →</button>' +
+      '</div>' +
+      (helped ? '' : '');
+  }
+  function finishMission(mode, helped){
+    state.done++; if(helped) state.help++; save(); renderMeters();
+  }
+
+  // ===================================================================
+  // 미션 1: 빈칸 채우기 (생산) — 직접 입력 / 골라보기
+  // ===================================================================
+  var fillInputMode = "type"; // type | choose
+  function startFill(){
+    var item = pick(poolFor("fill"));
+    if(!item){ $("#emptyNote").textContent="이 학년에는 쓸 문항이 없어요. 학년을 바꿔 보세요."; return; }
+    var meaning = item.options[item.answer-1];
+    var html =
+      '<span class="pill">미션 · 빈칸 채우기</span>' +
+      '<div class="scene">'+esc(sceneFor(item))+'</div>' +
+      '<div class="sentence">'+ blankSentence(item.context, item.word) +'</div>' +
+      '<div class="clue"><span class="label">빈칸에 들어갈 낱말의 뜻이에요</span>' +
+        '<div class="meaning">'+esc(meaning)+'</div></div>' +
+      '<div class="toggle" role="group" aria-label="입력 방식">' +
+        '<button id="tType" aria-pressed="'+(fillInputMode==="type")+'">직접 입력</button>' +
+        '<button id="tChoose" aria-pressed="'+(fillInputMode==="choose")+'">골라보기</button>' +
+      '</div>' +
+      '<div id="fillBody"></div>' +
+      '<div id="fillFb"></div>';
+    showPlay(html);
+
+    var body = $("#fillBody"), fb = $("#fillFb");
+    function renderBody(){
+      if(fillInputMode==="type"){
+        body.innerHTML =
+          '<label class="fieldlabel" for="ans">빈칸에 알맞은 낱말을 적어 보세요</label>' +
+          '<input type="text" id="ans" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" placeholder="낱말 입력">' +
+          '<button class="btn brand" id="checkBtn" style="margin-top:12px;">확인하기</button>';
+        var input = $("#ans"); input.focus();
+        input.addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); checkTyped(item, input.value, fb); } });
+        $("#checkBtn").addEventListener("click", function(){ checkTyped(item, input.value, fb); });
+      } else {
+        var opts = shuffle([item.word].concat(distractorWords(item)));
+        var btns = opts.map(function(w){ return '<button class="btn" data-w="'+esc(w)+'">'+esc(w)+'</button>'; }).join("");
+        body.innerHTML = '<p class="fieldlabel" style="margin-bottom:0;">알맞은 낱말을 골라 보세요</p><div class="choices">'+btns+'</div>';
+        Array.prototype.forEach.call(body.querySelectorAll(".choices .btn"), function(b){
+          b.addEventListener("click", function(){ checkChosen(item, b.getAttribute("data-w"), body, fb); });
+        });
+      }
+    }
+    $("#tType").addEventListener("click", function(){ fillInputMode="type"; $("#tType").setAttribute("aria-pressed","true"); $("#tChoose").setAttribute("aria-pressed","false"); fb.innerHTML=""; renderBody(); });
+    $("#tChoose").addEventListener("click", function(){ fillInputMode="choose"; $("#tChoose").setAttribute("aria-pressed","true"); $("#tType").setAttribute("aria-pressed","false"); fb.innerHTML=""; renderBody(); });
+    renderBody();
+  }
+
+  function revealAnswer(item){
+    return '<div class="reveal"><span class="label">정답 낱말</span><span class="v ans">'+esc(item.word)+'</span></div>' +
+           '<div class="reveal"><span class="label">완성된 문장</span><span class="v">'+esc(item.context)+'</span></div>';
+  }
+
+  function checkTyped(item, val, fb){
+    var u = norm(val); if(!u){ fb.innerHTML='<div class="fb near"><span class="ic" aria-hidden="true">✎</span><div>낱말을 적은 다음 확인해 주세요.</div></div>'; return; }
+    var target = norm(item.word);
+    var exact = (u===target) || (nospace(u)===nospace(target));
+    var near = !exact && (nospace(u).indexOf(nospace(target))>=0 || nospace(target).indexOf(nospace(u))>=0) && nospace(u).length>=2;
+    var box;
+    if(exact){
+      box = '<div class="fb ok"><span class="ic" aria-hidden="true">⭕</span><div><b>맞았어요!</b> 뜻만 보고 낱말을 직접 떠올렸어요. 이게 진짜 쓸 줄 아는 거예요.</div></div>';
+      finishMission("fill", false);
+    } else if(near){
+      box = '<div class="fb near"><span class="ic" aria-hidden="true">◐</span><div><b>거의 다 왔어요!</b> 뜻은 잘 잡았어요. 정답 낱말은 <span class="ans">'+esc(item.word)+'</span> 예요.</div></div>' + revealAnswer(item);
+      finishMission("fill", false);
+    } else {
+      box = '<div class="fb no"><span class="ic" aria-hidden="true">✖</span><div>이번엔 달랐어요. 괜찮아요, 정답을 같이 봐요.</div></div>' + revealAnswer(item);
+      finishMission("fill", false);
+    }
+    fb.innerHTML = box + nextRow("fill", false);
+    $("#nextBtn").addEventListener("click", startFill); $("#nextBtn").focus();
+  }
+
+  function checkChosen(item, w, body, fb){
+    Array.prototype.forEach.call(body.querySelectorAll(".choices .btn"), function(b){ b.disabled=true; });
+    var ok = (norm(w)===norm(item.word));
+    var box = ok
+      ? '<div class="fb ok"><span class="ic" aria-hidden="true">⭕</span><div><b>맞았어요!</b> 뜻에 딱 맞는 낱말을 잘 골랐어요.</div></div>'
+      : '<div class="fb no"><span class="ic" aria-hidden="true">✖</span><div>고른 낱말은 <b>'+esc(w)+'</b> 였어요. 정답은 <span class="ans">'+esc(item.word)+'</span> 예요.</div></div>' + revealAnswer(item);
+    finishMission("fill", false);
+    fb.innerHTML = box + nextRow("fill", false);
+    $("#nextBtn").addEventListener("click", startFill); $("#nextBtn").focus();
+  }
+
+  // ===================================================================
+  // 미션 2: 친구에게 설명하기 (Philanthropist) — 자기평가, 자동채점 없음
+  // ===================================================================
+  function startTeach(){
+    var item = pick(poolFor("teach"));
+    if(!item){ $("#emptyNote").textContent="이 학년에는 쓸 문항이 없어요. 학년을 바꿔 보세요."; return; }
+    var meaning = item.options[item.answer-1];
+    var html =
+      '<span class="pill">미션 · 친구에게 설명하기</span>' +
+      '<div class="scene">'+esc(sceneFor(item))+' 친구가 "<b>'+esc(item.word)+'</b>가 무슨 뜻이야?"라고 물어봐요.</div>' +
+      '<div class="sentence" style="font-size:1.35rem;">‘'+esc(item.word)+'’</div>' +
+      '<label class="fieldlabel" for="teachIn">친구가 알아듣게, 한 문장으로 설명하거나 예를 들어 주세요</label>' +
+      '<textarea id="teachIn" placeholder="예) ‘'+esc(item.word)+'’는 ~할 때 쓰는 말이야. 예를 들면…"></textarea>' +
+      '<button class="btn brand" id="teachDone" style="margin-top:12px;">친구에게 알려주기</button>' +
+      '<div id="teachFb"></div>';
+    showPlay(html);
+    $("#teachIn").focus();
+    $("#teachDone").addEventListener("click", function(){ revealTeach(item, meaning); });
+  }
+
+  function revealTeach(item, meaning){
+    var mine = norm($("#teachIn") ? $("#teachIn").value : "");
+    var helped = mine.length>0;
+    var fb = $("#teachFb");
+    var mineBox = helped
+      ? '<div class="reveal"><span class="label">내가 친구에게 한 설명</span><span class="v">'+esc(mine)+'</span></div>'
+      : '<div class="fb near"><span class="ic" aria-hidden="true">✎</span><div>이번엔 비워 뒀네요. 다음엔 한 문장이라도 친구에게 설명해 봐요.</div></div>';
+    var box =
+      '<div class="fb ok"><span class="ic" aria-hidden="true">🤝</span><div><b>좋아요!</b> 이제 사전 뜻과 견주어 보며 스스로 점검해 봐요.</div></div>' +
+      mineBox +
+      '<div class="reveal"><span class="label">사전 뜻 (스스로 비교용)</span><span class="v">'+esc(meaning)+'</span></div>' +
+      '<div class="reveal"><span class="label">이렇게 쓰여요</span><span class="v">'+esc(item.context)+'</span></div>';
+    finishMission("teach", helped);
+    fb.innerHTML = box + nextRow("teach", helped);
+    $("#teachDone").disabled = true; $("#teachIn").readOnly = true;
+    $("#nextBtn").addEventListener("click", startTeach); $("#nextBtn").focus();
+  }
+
+  // ===================================================================
+  // 미션 3: 실생활 쓰임 판단 (마 · 오용탐지) — 어색한 문장 찾기
+  // ===================================================================
+  function startJudge(){
+    var item = pick(poolFor("judge"));
+    if(!item){ $("#emptyNote").textContent="이 학년에는 쓸 문항이 없어요. 학년을 바꿔 보세요."; return; }
+    var optsHtml = item.options.map(function(o,i){
+      return '<button class="btn" data-i="'+(i+1)+'" style="text-align:left;">'+esc(o)+'</button>';
+    }).join("");
+    var html =
+      '<span class="pill">미션 · 실생활 쓰임 판단</span>' +
+      '<div class="scene">‘'+esc(item.word)+'’를 쓴 문장 다섯 개예요. 실제로 쓰면 <b>어색한</b> 문장 하나를 찾아 주세요.</div>' +
+      '<div>'+optsHtml+'</div>' +
+      '<div id="judgeFb"></div>';
+    showPlay(html);
+    var fb = $("#judgeFb");
+    Array.prototype.forEach.call(play.querySelectorAll("[data-i]"), function(b){
+      b.addEventListener("click", function(){ judgePick(item, parseInt(b.getAttribute("data-i"),10), fb); });
+    });
+  }
+
+  function judgePick(item, picked, fb){
+    Array.prototype.forEach.call(play.querySelectorAll("[data-i]"), function(b){ b.disabled=true; });
+    var ok = (picked===item.answer);
+    var awkward = item.options[item.answer-1];
+    var box = ok
+      ? '<div class="fb ok"><span class="ic" aria-hidden="true">⭕</span><div><b>정확해요!</b> 어색한 쓰임을 잘 찾았어요. 낱말이 어울리는 자리를 아는 건 실생활에서 큰 힘이에요.</div></div>'
+      : '<div class="fb no"><span class="ic" aria-hidden="true">✖</span><div>이 문장이 어색해요 → <span class="ans">'+esc(awkward)+'</span></div></div>';
+    finishMission("judge", false);
+    fb.innerHTML = box +
+      '<div class="reveal"><span class="label">어색한 문장</span><span class="v">'+esc(awkward)+'</span></div>' +
+      nextRow("judge", false);
+    $("#nextBtn").addEventListener("click", startJudge); $("#nextBtn").focus();
+  }
+
+  // ---------- 학년 고르기 ----------
+  function cycleGrade(){
+    var order=[0,3,4,5,6]; var idx=order.indexOf(state.grade); state.grade=order[(idx+1)%order.length]; save();
+    $("#gradeBtn").textContent = "학년: " + (state.grade===0?"전체":(state.grade+"학년"));
+  }
+
+  // ---------- 이벤트 바인딩 ----------
+  Array.prototype.forEach.call(document.querySelectorAll(".quest"), function(b){
+    b.addEventListener("click", function(){
+      var mode=b.getAttribute("data-mode");
+      if(mode==="fill") startFill();
+      else if(mode==="teach") startTeach();
+      else if(mode==="judge") startJudge();
+    });
+  });
+  $("#gradeBtn").addEventListener("click", cycleGrade);
+  $("#backBtn").addEventListener("click", showMenu);
+
+  // ---------- 초기화 ----------
+  if(!ALL.length){
+    $("#screenMenu").innerHTML = '<p class="sub">문항 데이터를 불러오지 못했어요. items.js 경로를 확인해 주세요.</p>';
+  }
+  $("#gradeBtn").textContent = "학년: " + (state.grade===0?"전체":(state.grade+"학년"));
+  renderMeters();
+})();
+</script>
+</body>
+</html>

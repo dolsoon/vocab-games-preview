@@ -1,0 +1,865 @@
+<!doctype html>
+<!--
+  게임명: 숙련의 탑 (Mastery Tower)
+  전경 동기 레버: 유능감/숙달 목표 (Achiever) — 난이도 적응이 핵심. 이 연구의 "난이도-적합" 기준 게임.
+  사용 문항유형: 가(뜻풀이-명사개념) · 나(맥락의미-용언) · 라(유의어) — 모두 밑줄 맥락문장 + 뜻/유의어 보기.
+  match→cultivate: 점수·코인 없이 "층 오르기 + 스스로 풀어낸 과정"을 정보적으로 되먹임 — 난이도 적응으로 도전감을 학습자에 맞추고(match), 어려운 단어를 스스로 풀어낸 능력을 짚어주는 과정 피드백으로 키운다(cultivate).
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>숙련의 탑</title>
+<script src="../../data/items.js"></script>
+<style>
+  :root{
+    /* palette pulled from the rune-tower cover art: deep night blue/violet + glowing rune-stone + gold */
+    --bg:#0b0d22; --bg2:#171036; --bg3:#241a52;
+    --surface:#1b1840; --surface2:#272058; --line:#473a86;
+    --text:#f2eeff; --muted:#b6abe4; --brand:#6fa8ff; --brand2:#9b6cff;
+    --gold:#ffd66b; --gold2:#ffb43d;
+    --ok:#4fe0a0; --no:#ff6b8a; --warn:#ffd66b;
+    --r:14px; --pad:18px;
+    /* stepped, hard pixel-style shadow (no soft blur) */
+    --pixel-edge:0 3px 0 rgba(0,0,0,.45), 0 0 0 2px var(--line);
+    --pixel-edge-gold:0 3px 0 rgba(120,70,0,.55), 0 0 0 2px var(--gold2);
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    color:var(--text); font-family:var(--font);
+    line-height:1.5; -webkit-text-size-adjust:100%;
+    min-height:100vh; min-height:100dvh;
+    /* deep starry night-sky gradient (deep blue -> violet), matching the cover art mood */
+    background:
+      radial-gradient(120% 60% at 50% 0%, rgba(155,108,255,.18), transparent 60%),
+      radial-gradient(100% 50% at 80% 12%, rgba(111,168,255,.12), transparent 55%),
+      linear-gradient(180deg, #05060f 0%, #0b0d22 32%, #171036 70%, #241a52 100%);
+    background-attachment:fixed;
+  }
+  /* fixed ambient layers sit behind everything; purely decorative, never interactive */
+  .sky-stars, .sky-sparks{
+    position:fixed; inset:0; pointer-events:none; z-index:0;
+  }
+  .sky-stars{
+    /* tiny pixel stars via layered radial dots */
+    background-image:
+      radial-gradient(1.5px 1.5px at 12% 18%, rgba(255,255,255,.9), transparent),
+      radial-gradient(1.5px 1.5px at 78% 9%, rgba(198,214,255,.8), transparent),
+      radial-gradient(1.5px 1.5px at 33% 30%, rgba(255,255,255,.7), transparent),
+      radial-gradient(2px 2px at 62% 23%, rgba(255,214,107,.85), transparent),
+      radial-gradient(1.5px 1.5px at 88% 38%, rgba(255,255,255,.7), transparent),
+      radial-gradient(1.5px 1.5px at 9% 52%, rgba(190,205,255,.7), transparent),
+      radial-gradient(2px 2px at 47% 12%, rgba(255,214,107,.7), transparent),
+      radial-gradient(1.5px 1.5px at 70% 60%, rgba(255,255,255,.6), transparent),
+      radial-gradient(1.5px 1.5px at 24% 70%, rgba(255,255,255,.55), transparent),
+      radial-gradient(1.5px 1.5px at 92% 70%, rgba(199,182,255,.6), transparent);
+    background-repeat:no-repeat;
+    animation:twinkle 5.5s ease-in-out infinite;
+  }
+  .wrap{position:relative; z-index:1;}
+  .wrap{max-width:560px; margin:0 auto; padding:16px 14px calc(28px + env(safe-area-inset-bottom));}
+  h1{
+    font-size:1.7rem; margin:.2em 0 .1em; font-weight:800;
+    letter-spacing:.04em; color:var(--gold);
+    /* blocky pixel-edge heading using only system fonts */
+    text-shadow:0 2px 0 #6a4400, 2px 0 0 #6a4400, 2px 2px 0 #2a1c00, 0 0 14px rgba(255,180,61,.35);
+  }
+  .sub{color:var(--muted); font-size:.95rem; margin:0 0 16px;}
+  /* chunky pixel panels: hard borders + stepped shadow instead of soft blur */
+  .card{
+    background:linear-gradient(180deg, var(--surface), var(--surface2));
+    border:2px solid var(--line); border-radius:var(--r); padding:var(--pad); margin:12px 0;
+    box-shadow:var(--pixel-edge);
+    animation:cardIn .35s cubic-bezier(.22,1,.36,1) both;
+  }
+  .hidden{display:none !important;}
+
+  /* buttons */
+  button{font-family:inherit; cursor:pointer;}
+  .btn{
+    width:100%; min-height:52px; border-radius:12px; border:2px solid var(--line);
+    background:linear-gradient(180deg, var(--surface2), #1d1748); color:var(--text);
+    font-size:1.05rem; font-weight:700; letter-spacing:.01em;
+    padding:12px 14px; margin:8px 0; box-shadow:0 3px 0 rgba(0,0,0,.4);
+    transition:transform .08s ease, background .15s ease, border-color .15s ease, box-shadow .08s ease;
+  }
+  .btn:hover{border-color:var(--brand);}
+  .btn:active{transform:translateY(2px); box-shadow:0 1px 0 rgba(0,0,0,.4);}
+  .btn.primary{
+    background:linear-gradient(180deg,var(--gold),var(--gold2)); border:2px solid var(--gold2);
+    color:#3a2400; box-shadow:0 3px 0 rgba(120,70,0,.6), 0 0 16px rgba(255,180,61,.3);
+  }
+  .btn.primary:hover{border-color:#fff3d0;}
+  .btn.ghost{background:transparent; box-shadow:none; border-color:var(--line);}
+  .grade-row{display:flex; gap:8px; flex-wrap:wrap;}
+  .grade-row .btn{flex:1 1 40%; min-width:120px; margin:6px 0;}
+
+  /* tower HUD */
+  .hud{display:flex; align-items:stretch; gap:12px;}
+  .tower-col{
+    flex:0 0 66px; background:linear-gradient(180deg,#1a1444,#120e30);
+    border:2px solid var(--line); border-radius:var(--r);
+    padding:8px 6px; display:flex; flex-direction:column; align-items:center;
+    position:relative; overflow:hidden; box-shadow:var(--pixel-edge);
+  }
+  .tower-num{
+    font-size:1.6rem; font-weight:800; color:var(--gold); line-height:1;
+    text-shadow:0 2px 0 #6a4400, 0 0 10px rgba(255,180,61,.4);
+    transition:transform .35s cubic-bezier(.34,1.56,.64,1);
+  }
+  .tower-lbl{font-size:.62rem; color:var(--muted); margin-bottom:6px; letter-spacing:.08em;}
+  /* the track reads like a stack of glowing rune blocks (stepped gradient) */
+  .tower-track{
+    flex:1; width:22px; border-radius:5px; position:relative; min-height:160px;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 13px, rgba(0,0,0,.55) 13px 15px),
+      linear-gradient(180deg,#2a2160,#1a1444);
+    border:2px solid #3a2f78;
+  }
+  .tower-fill{
+    position:absolute; left:0; right:0; bottom:0; border-radius:3px;
+    background:
+      repeating-linear-gradient(180deg, transparent 0 13px, rgba(0,0,0,.35) 13px 15px),
+      linear-gradient(180deg,#9b6cff,#6fa8ff);
+    box-shadow:0 0 12px rgba(155,108,255,.6), inset 0 0 10px rgba(255,255,255,.15);
+    height:0%; transition:height .55s cubic-bezier(.22,1,.36,1);
+  }
+  .climber{
+    position:absolute; left:50%; transform:translateX(-50%); bottom:0;
+    font-size:1.05rem; transition:bottom .55s cubic-bezier(.22,1,.36,1);
+    filter:drop-shadow(0 0 6px rgba(255,214,107,.7));
+    image-rendering:pixelated;
+  }
+  .info-col{flex:1; display:flex; flex-direction:column; gap:8px;}
+  .chip-row{display:flex; gap:8px; flex-wrap:wrap;}
+  .chip{
+    background:var(--surface2); border:2px solid var(--line); border-radius:999px;
+    padding:5px 11px; font-size:.82rem; color:var(--muted);
+  }
+  .chip b{color:var(--gold);}
+  .bestbar{background:var(--surface2); border:2px solid var(--line); border-radius:12px; padding:10px 12px; box-shadow:0 2px 0 rgba(0,0,0,.35);}
+  .bestbar .lab{font-size:.78rem; color:var(--muted); display:flex; justify-content:space-between; margin-bottom:5px;}
+  .pbtrack{height:9px; background:#0a0820; border-radius:5px; overflow:hidden; border:1px solid #2a2160;}
+  .pbfill{height:100%; background:linear-gradient(90deg,var(--gold2),var(--gold)); width:0%; transition:width .5s ease; box-shadow:0 0 8px rgba(255,180,61,.5);}
+
+  /* question */
+  #qcard{animation:cardSlide .32s cubic-bezier(.22,1,.36,1) both;}
+  .qmeta{display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:.82rem; margin-bottom:4px;}
+  .stem{font-size:1.02rem; color:var(--muted); margin:2px 0 12px;}
+  .context{
+    font-size:1.28rem; font-weight:600; border:2px solid #3a2f78;
+    background:linear-gradient(180deg,#221a52,#1a1444);
+    border-radius:12px; padding:16px; margin-bottom:14px; word-break:keep-all;
+    box-shadow:inset 0 0 14px rgba(111,168,255,.12);
+  }
+  .target{ text-decoration:underline; text-decoration-thickness:3px; text-underline-offset:4px;
+    text-decoration-color:var(--gold); font-weight:800; color:var(--gold);
+    text-shadow:0 0 10px rgba(255,214,107,.4); }
+  .opt{
+    display:flex; align-items:center; gap:12px; text-align:left; min-height:54px;
+    width:100%; border-radius:12px; border:2px solid var(--line);
+    background:linear-gradient(180deg,var(--surface2),#1d1748);
+    color:var(--text); font-size:1.08rem; padding:12px 14px; margin:9px 0;
+    box-shadow:0 3px 0 rgba(0,0,0,.35);
+    transition:transform .08s ease, background .15s ease, border-color .15s ease, box-shadow .08s ease;
+  }
+  .opt:hover{border-color:var(--brand);}
+  .opt:active{transform:translateY(2px); box-shadow:0 1px 0 rgba(0,0,0,.35);}
+  .opt .num{
+    flex:0 0 30px; height:30px; border-radius:7px; background:#0a0820; border:2px solid var(--line);
+    display:flex; align-items:center; justify-content:center; font-weight:800; color:var(--muted); font-size:.95rem;
+  }
+  /* correct = a rune block "lights up": green glow pop + a burst of golden sparks */
+  .opt.correct{border-color:var(--ok); background:rgba(79,224,160,.18); box-shadow:0 0 18px rgba(79,224,160,.45), 0 3px 0 rgba(0,0,0,.35); animation:blockLight .45s ease;}
+  .opt.wrong{border-color:var(--no); background:rgba(255,107,138,.16); animation:softShake .4s ease;}
+  .opt.correct .num{background:var(--ok); color:#06281c; border-color:var(--ok);}
+  .opt.wrong .num{background:var(--no); color:#3a0c0c; border-color:var(--no);}
+  .opt[disabled]{opacity:.95; cursor:default;}
+  /* spark burst emanating from a correct block (decorative pseudo-elements) */
+  .opt.correct{position:relative;}
+  .opt.correct::before, .opt.correct::after{
+    content:""; position:absolute; pointer-events:none; left:24px; top:50%;
+    width:6px; height:6px; border-radius:1px; background:var(--gold);
+    box-shadow:0 0 8px 2px rgba(255,214,107,.9);
+    animation:sparkBurst .55s ease-out forwards;
+  }
+  .opt.correct::after{left:auto; right:24px; animation-delay:.06s;}
+  .mark{margin-left:auto; font-weight:900; font-size:1.2rem;}
+
+  /* feedback banner */
+  .fb{border-radius:12px; padding:14px; margin:12px 0; border:2px solid var(--line); box-shadow:0 3px 0 rgba(0,0,0,.35); animation:pop .25s ease;}
+  .fb.ok{background:rgba(79,224,160,.14); border-color:var(--ok); box-shadow:0 0 16px rgba(79,224,160,.3), 0 3px 0 rgba(0,0,0,.35);}
+  .fb.no{background:rgba(255,107,138,.14); border-color:var(--no);}
+  .fb .head{display:flex; align-items:center; gap:9px; font-weight:800; font-size:1.12rem;}
+  .fb .icon{font-size:1.3rem;}
+  .fb .why{margin-top:7px; color:var(--text); font-size:.98rem;}
+  .fb .process{margin-top:6px; color:var(--muted); font-size:.9rem;}
+  @keyframes pop{from{transform:translateY(6px); opacity:0;} to{transform:translateY(0); opacity:1;}}
+
+  /* badges */
+  .badge-pop{
+    position:fixed; left:50%; bottom:24px; transform:translateX(-50%);
+    background:linear-gradient(180deg,var(--gold),var(--gold2)); color:#3a2400;
+    padding:12px 18px; border-radius:12px; font-weight:800; border:2px solid var(--gold2);
+    box-shadow:0 4px 0 rgba(120,70,0,.6), 0 0 24px rgba(255,180,61,.5);
+    z-index:50; animation:badgein .4s ease;
+  }
+  @keyframes badgein{from{transform:translate(-50%,16px); opacity:0;} to{transform:translate(-50%,0); opacity:1;}}
+  .badge-grid{display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;}
+  .badge{font-size:.8rem; background:var(--surface2); border:2px solid var(--line); border-radius:999px; padding:6px 11px;}
+  .badge .e{margin-right:4px;}
+
+  /* ===== themed keyframes (matched to the rune-tower art) ===== */
+  @keyframes twinkle{0%,100%{opacity:.55;} 50%{opacity:1;}}
+  @keyframes cardIn{from{transform:translateY(10px) scale(.99); opacity:0;} to{transform:none; opacity:1;}}
+  @keyframes cardSlide{from{transform:translateX(14px); opacity:0;} to{transform:none; opacity:1;}}
+  /* correct: rune block flares brighter then settles */
+  @keyframes blockLight{0%{transform:scale(1);} 35%{transform:scale(1.035); box-shadow:0 0 26px rgba(79,224,160,.7), 0 3px 0 rgba(0,0,0,.35);} 100%{transform:scale(1);}}
+  /* golden spark flung from a lit block */
+  @keyframes sparkBurst{0%{transform:translateY(0) scale(.4); opacity:0;} 30%{opacity:1;} 100%{transform:translateY(-26px) scale(1); opacity:0;}}
+  /* wrong: soft shake, never harsh */
+  @keyframes softShake{0%,100%{transform:translateX(0);} 25%{transform:translateX(-5px);} 50%{transform:translateX(4px);} 75%{transform:translateX(-2px);}}
+  /* ambient floating golden sparks drifting upward like the cover art embers */
+  .spark{
+    position:absolute; bottom:-10px; width:5px; height:5px; border-radius:1px;
+    background:var(--gold); box-shadow:0 0 8px 2px rgba(255,214,107,.8);
+    image-rendering:pixelated; opacity:0;
+    animation:floatSpark linear infinite;
+  }
+  @keyframes floatSpark{
+    0%{transform:translateY(0) translateX(0); opacity:0;}
+    10%{opacity:.9;}
+    90%{opacity:.5;}
+    100%{transform:translateY(-105vh) translateX(18px); opacity:0;}
+  }
+
+  /* start-screen hero: darkened/blurred cover art behind the title (high-contrast scrim) */
+  .hero{
+    position:relative; border:2px solid var(--line); border-radius:var(--r);
+    overflow:hidden; margin:4px 0 14px; min-height:148px;
+    box-shadow:var(--pixel-edge);
+    display:flex; align-items:flex-end; padding:14px 16px;
+  }
+  .hero::before{
+    content:""; position:absolute; inset:0;
+    background:url("../../assets/01-mastery-tower.png") center 18% / cover no-repeat;
+    filter:brightness(.62) saturate(1.05); image-rendering:pixelated;
+    transform:scale(1.02);
+  }
+  .hero::after{
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(180deg, rgba(11,13,34,.15) 0%, rgba(11,13,34,.55) 60%, rgba(11,13,34,.92) 100%);
+  }
+  .hero .hero-txt{position:relative; z-index:1;}
+  .hero h1{margin:0;}
+
+  .row{display:flex; gap:10px;}
+  .row .btn{margin:8px 0;}
+  .center{text-align:center;}
+  kbd{background:var(--surface2); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-size:.8em;}
+  a.reset{color:var(--muted); font-size:.8rem; text-decoration:underline; cursor:pointer;}
+  .big{font-size:2.4rem; font-weight:800; color:var(--gold); text-shadow:0 2px 0 #6a4400, 0 0 16px rgba(255,180,61,.4);}
+
+  /* Respect reduced-motion: disable all the ambient/heavy motion, keep the game perfectly usable */
+  @media (prefers-reduced-motion: reduce){
+    .sky-stars{animation:none;}
+    .spark{display:none;}
+    .card, #qcard, .fb, .badge-pop{animation:none !important;}
+    .opt.correct, .opt.wrong{animation:none !important;}
+    .opt.correct::before, .opt.correct::after{display:none;}
+    .tower-num, .tower-fill, .climber, .pbfill{transition:none !important;}
+    *{scroll-behavior:auto !important;}
+  }
+</style>
+</head>
+<body>
+<!-- decorative ambient layers (non-interactive, no JS dependency, no colliding ids) -->
+<div class="sky-stars" aria-hidden="true"></div>
+<div class="sky-sparks" aria-hidden="true">
+  <span class="spark" style="left:8%;  animation-duration:11s; animation-delay:0s;"></span>
+  <span class="spark" style="left:22%; animation-duration:14s; animation-delay:3s;  width:4px; height:4px;"></span>
+  <span class="spark" style="left:38%; animation-duration:9s;  animation-delay:1.5s;"></span>
+  <span class="spark" style="left:54%; animation-duration:13s; animation-delay:5s;  width:6px; height:6px;"></span>
+  <span class="spark" style="left:67%; animation-duration:10s; animation-delay:2.2s;"></span>
+  <span class="spark" style="left:80%; animation-duration:15s; animation-delay:4s;  width:4px; height:4px;"></span>
+  <span class="spark" style="left:91%; animation-duration:12s; animation-delay:6.5s;"></span>
+</div>
+<div class="wrap">
+
+  <!-- ===== START SCREEN ===== -->
+  <section id="start">
+    <div class="hero">
+      <div class="hero-txt">
+        <h1>숙련의 탑</h1>
+        <p class="sub" style="margin:.3em 0 0;">한 단어 풀 때마다 한 층씩! 너에게 딱 맞는 어려움으로 올라가요.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <p style="margin:.1em 0 .6em; font-weight:700;">학년을 골라 시작</p>
+      <div class="grade-row" id="gradeRow">
+        <button class="btn" data-grade="3">3학년</button>
+        <button class="btn" data-grade="4">4학년</button>
+        <button class="btn" data-grade="5">5학년</button>
+        <button class="btn" data-grade="6">6학년</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <p style="margin:.1em 0 .4em; font-weight:700;">아니면 딱 맞는 시작점 찾기</p>
+      <p class="sub" style="margin:.1em 0 .6em;">3문제로 너의 실력에 맞춰 시작 층을 정해요.</p>
+      <button class="btn primary" id="calBtn">맞춤 시작 (3문제) ▶</button>
+    </div>
+
+    <div class="card" id="prevCard">
+      <p style="margin:.1em 0 .6em; font-weight:700;">이전의 나</p>
+      <div class="bestbar">
+        <div class="lab"><span>지금까지 익힌 단어</span><span id="prevMastered">0개</span></div>
+        <div class="pbtrack"><div class="pbfill" id="prevFill"></div></div>
+        <div class="lab" style="margin-top:7px;"><span>정확도</span><span id="prevAcc">–</span></div>
+      </div>
+      <div class="badge-grid" id="startBadges"></div>
+      <div class="center" style="margin-top:10px;"><a class="reset" id="resetBtn">기록 지우기</a></div>
+    </div>
+  </section>
+
+  <!-- ===== PLAY SCREEN ===== -->
+  <section id="play" class="hidden">
+    <div class="hud">
+      <div class="tower-col">
+        <div class="tower-num" id="floorNum">1</div>
+        <div class="tower-lbl">층</div>
+        <div class="tower-track"><div class="tower-fill" id="towerFill"></div><div class="climber" id="climber">🧗</div></div>
+      </div>
+      <div class="info-col">
+        <div class="chip-row">
+          <span class="chip">맞춘 단어 <b id="hudCorrect">0</b></span>
+          <span class="chip">연속 <b id="hudStreak">0</b></span>
+        </div>
+        <div class="chip-row">
+          <span class="chip" id="hudBand">난이도 –</span>
+        </div>
+        <div class="bestbar">
+          <div class="lab"><span>이전의 나 넘기</span><span id="pbText">–</span></div>
+          <div class="pbtrack"><div class="pbfill" id="pbFill"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="qcard">
+      <div class="qmeta"><span id="qtype">유형</span><span id="qidx"></span></div>
+      <p class="stem" id="qstem"></p>
+      <div class="context" id="qcontext"></div>
+      <div id="opts"></div>
+    </div>
+
+    <div id="fbArea"></div>
+
+    <button class="btn primary hidden" id="nextBtn">다음 단어 ▲</button>
+    <div class="center" style="margin-top:6px;">
+      <a class="reset" id="quitBtn">그만하고 결과 보기</a>
+    </div>
+  </section>
+
+  <!-- ===== SUMMARY SCREEN ===== -->
+  <section id="summary" class="hidden">
+    <h1>오늘의 탑</h1>
+    <div class="card center">
+      <div class="big" id="sumFloor">1층</div>
+      <p class="sub" id="sumLine" style="margin:.3em 0 0;"></p>
+    </div>
+    <div class="card">
+      <div class="chip-row">
+        <span class="chip">맞춘 단어 <b id="sumCorrect">0</b></span>
+        <span class="chip">정확도 <b id="sumAcc">0%</b></span>
+        <span class="chip">최고 연속 <b id="sumStreak">0</b></span>
+      </div>
+      <p style="font-weight:700; margin:14px 0 4px;">얻은 숙련 배지</p>
+      <div class="badge-grid" id="sumBadges"></div>
+    </div>
+    <button class="btn primary" id="againBtn">한 번 더 오르기 ▲</button>
+    <button class="btn ghost" id="homeBtn">처음으로</button>
+  </section>
+
+  <div id="badgePop"></div>
+</div>
+
+<script>
+"use strict";
+(function(){
+  /* ---------- 데이터 준비 ---------- */
+  var ALL = (window.VOCAB_ITEMS || []).filter(function(it){
+    return (it.type==="가"||it.type==="나"||it.type==="라")
+        && typeof it.difficulty==="number"
+        && it.context && Array.isArray(it.options) && it.options.length===5;
+  });
+  // 난이도 오름차순 정렬 — 가장 가까운 미출제 문항을 빠르게 고르기 위해
+  ALL.sort(function(a,b){ return a.difficulty-b.difficulty; });
+  var DMIN = ALL.length ? ALL[0].difficulty : -5.5;
+  var DMAX = ALL.length ? ALL[ALL.length-1].difficulty : 5.8;
+
+  var TYPE_LABEL = {"가":"낱말의 뜻","나":"문장 속 뜻","라":"비슷한 말"};
+
+  /* ---------- 진척(localStorage) ---------- */
+  var LS_KEY = "masteryTower.v1";
+  function loadStore(){
+    try{ var s=JSON.parse(localStorage.getItem(LS_KEY)); if(s&&typeof s==="object") return s; }catch(e){}
+    return { masteredTotal:0, attemptsTotal:0, correctTotal:0, bestFloor:0, badges:[], bandClears:{} };
+  }
+  function saveStore(s){ try{ localStorage.setItem(LS_KEY, JSON.stringify(s)); }catch(e){} }
+  var store = loadStore();
+
+  /* ---------- 배지 정의 ---------- */
+  // bandClears[band] 누적 카운트 기반 + 마일스톤
+  function bandBadgeId(band){ return "band:"+band; }
+  function ensureBadge(id, emoji, label){
+    if(store.badges.indexOf(id)===-1){
+      store.badges.push(id);
+      saveStore(store);
+      showBadgePop(emoji+" "+label);
+      return true;
+    }
+    return false;
+  }
+  function badgeMeta(id){
+    if(id.indexOf("band:")===0){ return {e:"🏅", t:id.slice(5)+" 마스터"}; }
+    var M = {
+      "first":{e:"🌱",t:"첫 단어"},
+      "ten":{e:"⭐",t:"10단어 숙련"},
+      "streak5":{e:"🔥",t:"5연속"},
+      "streak10":{e:"⚡",t:"10연속"},
+      "climb10":{e:"🗼",t:"10층 등반"},
+      "comeback":{e:"💪",t:"다시 일어서기"}
+    };
+    return M[id] || {e:"🏅",t:id};
+  }
+
+  /* ---------- 화면 전환 ---------- */
+  var elStart=document.getElementById("start"),
+      elPlay=document.getElementById("play"),
+      elSummary=document.getElementById("summary");
+  function show(sec){
+    [elStart,elPlay,elSummary].forEach(function(s){ s.classList.add("hidden"); });
+    sec.classList.remove("hidden");
+    window.scrollTo(0,0);
+  }
+
+  /* ---------- 게임 상태 ---------- */
+  var G = null; // 현재 세션
+  function newSession(estimate){
+    return {
+      estimate: estimate,
+      seen: {},                 // id -> true (이번 세션 출제됨)
+      requeue: [],              // {item, dueAt} 틀린 단어 재등장 큐
+      floor: 1,                 // 탑 층 (= 정답 수 +1 표시용)
+      correct: 0,
+      attempts: 0,
+      streak: 0,
+      bestStreak: 0,
+      hadWrong: false,          // comeback 배지용
+      current: null,
+      answered: false
+    };
+  }
+
+  /* ---------- 적응형 문항 선택 ---------- */
+  // estimate 에 가장 가까운 미출제 문항. 동률이면 무작위 살짝 섞음.
+  function pickItem(){
+    // 1) 재등장 큐 우선 (간격 반복 lite)
+    for(var i=0;i<G.requeue.length;i++){
+      if(G.requeue[i].dueAt <= G.attempts){
+        var rq = G.requeue.splice(i,1)[0];
+        return rq.item;
+      }
+    }
+    // 2) estimate 에 가장 가까운 미출제
+    var best=null, bestD=Infinity;
+    for(var j=0;j<ALL.length;j++){
+      var it=ALL[j];
+      if(G.seen[it.id]) continue;
+      var d=Math.abs(it.difficulty - G.estimate);
+      if(d<bestD-1e-9){ bestD=d; best=it; }
+      else if(d<bestD+0.15 && Math.random()<0.4){ best=it; bestD=d; } // 동률대 살짝 무작위
+    }
+    return best; // 전부 소진 시 null
+  }
+
+  /* ---------- 렌더링 ---------- */
+  // 표제어(word)는 문장 안에서 활용형으로 등장할 수 있음(예: "같이하다"→"같이한").
+  // 정확 일치가 없으면 표제어 뒤를 한 글자씩 줄여(최소 2자) 가장 긴 어간 일치 지점을 찾는다.
+  function findTarget(context, word){
+    if(!word) return null;
+    var idx = context.indexOf(word);
+    if(idx!==-1) return { idx:idx, len:word.length };
+    for(var L=word.length-1; L>=2; L--){
+      var stem=word.slice(0,L);
+      var p=context.indexOf(stem);
+      if(p!==-1) return { idx:p, len:L };
+    }
+    return null;
+  }
+  function highlightContext(context, word){
+    // 첫 등장(또는 어간 일치)만 강조. XSS 방지 위해 텍스트 노드로 구성.
+    var frag=document.createDocumentFragment();
+    var hit=findTarget(context, word);
+    if(!hit){
+      frag.appendChild(document.createTextNode(context));
+      return frag;
+    }
+    if(hit.idx>0) frag.appendChild(document.createTextNode(context.slice(0,hit.idx)));
+    var em=document.createElement("span");
+    em.className="target";
+    em.textContent=context.slice(hit.idx, hit.idx+hit.len);
+    frag.appendChild(em);
+    frag.appendChild(document.createTextNode(context.slice(hit.idx+hit.len)));
+    return frag;
+  }
+
+  function renderHUD(){
+    document.getElementById("floorNum").textContent = G.floor;
+    document.getElementById("hudCorrect").textContent = G.correct;
+    document.getElementById("hudStreak").textContent = G.streak;
+    // 난이도 밴드 표시(현재 문항 기준)
+    var band = G.current ? G.current.difficulty_band : "–";
+    document.getElementById("hudBand").textContent = "난이도 " + (band||"–");
+    // 탑 채우기: 12층을 가득 참으로 본 비율
+    var pct = Math.min(100, ((G.floor-1)/12)*100);
+    document.getElementById("towerFill").style.height = pct+"%";
+    document.getElementById("climber").style.bottom = "calc("+pct+"% - 9px)";
+    // 이전의 나 넘기 진척
+    var pbTarget = Math.max(1, store.bestFloor);
+    var pbPct = Math.min(100, ((G.floor-1)/pbTarget)*100);
+    document.getElementById("pbFill").style.width = pbPct+"%";
+    document.getElementById("pbText").textContent = store.bestFloor>0
+      ? (G.floor-1)+" / "+store.bestFloor+"층"
+      : "첫 도전!";
+  }
+
+  function renderQuestion(){
+    var it = G.current;
+    document.getElementById("qtype").textContent = TYPE_LABEL[it.type] || it.type;
+    document.getElementById("qidx").textContent = (G.attempts+1)+"번째";
+    document.getElementById("qstem").textContent = it.stem || "밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.";
+    var ctx=document.getElementById("qcontext");
+    ctx.innerHTML="";
+    ctx.appendChild(highlightContext(it.context, it.word));
+
+    var box=document.getElementById("opts");
+    box.innerHTML="";
+    it.options.forEach(function(opt, i){
+      var b=document.createElement("button");
+      b.className="opt";
+      b.setAttribute("data-i", i+1);
+      var num=document.createElement("span"); num.className="num"; num.textContent=(i+1);
+      var tx=document.createElement("span"); tx.textContent=opt;
+      b.appendChild(num); b.appendChild(tx);
+      b.addEventListener("click", function(){ answer(i+1); });
+      box.appendChild(b);
+    });
+    document.getElementById("fbArea").innerHTML="";
+    document.getElementById("nextBtn").classList.add("hidden");
+    G.answered=false;
+    renderHUD();
+  }
+
+  /* ---------- 채점 ---------- */
+  function answer(choice){
+    if(G.answered) return;
+    G.answered=true;
+    var it=G.current;
+    var correct = (choice===it.answer);
+    G.attempts++;
+    store.attemptsTotal++;
+
+    var optBtns=document.querySelectorAll("#opts .opt");
+    optBtns.forEach(function(b){
+      var i=parseInt(b.getAttribute("data-i"),10);
+      b.setAttribute("disabled","disabled");
+      if(i===it.answer){ b.classList.add("correct"); addMark(b,"O"); }
+      else if(i===choice){ b.classList.add("wrong"); addMark(b,"X"); }
+    });
+
+    if(correct){
+      G.correct++; G.floor++; G.streak++;
+      if(G.streak>G.bestStreak) G.bestStreak=G.streak;
+      store.correctTotal++;
+      store.masteredTotal++;
+      // 난이도 추정 상향
+      G.estimate = clampEst(G.estimate + 0.4);
+      onCorrect(it);
+    }else{
+      G.streak=0; G.hadWrong=true;
+      // 난이도 추정 하향(더 크게)
+      G.estimate = clampEst(G.estimate - 0.6);
+      // 간격 반복 lite: 3~4문제 뒤 재등장
+      G.requeue.push({ item:it, dueAt: G.attempts + 3 });
+    }
+    saveStore(store);
+    showFeedback(correct, it);
+    renderHUD();
+    checkBadges(correct);
+
+    document.getElementById("nextBtn").classList.remove("hidden");
+    document.getElementById("nextBtn").focus();
+  }
+
+  function clampEst(e){ return Math.max(DMIN-0.5, Math.min(DMAX+0.5, e)); }
+
+  function addMark(btn, ch){
+    var m=document.createElement("span"); m.className="mark"; m.textContent=ch; btn.appendChild(m);
+  }
+
+  // 과정 피드백 문구 — 어려운 단어를 스스로 풀었는지에 따라 (cultivate)
+  function processNote(it, correct){
+    if(correct){
+      if(it.difficulty >= G.estimate - 0.1 && it.difficulty > 0){
+        return "어려운 단어를 스스로 풀었어요!";
+      }
+      if(G.streak>=3) return "흐름을 탔어요. 한 층 더 올라가요.";
+      return "스스로 골라 맞혔어요. 잘하고 있어요.";
+    }
+    return "이 단어는 잠시 뒤에 다시 나와요. 그때 익혀봐요.";
+  }
+
+  function showFeedback(correct, it){
+    var ansText = it.options[it.answer-1];
+    var fb=document.createElement("div");
+    fb.className="fb "+(correct?"ok":"no");
+    var head=document.createElement("div"); head.className="head";
+    var ic=document.createElement("span"); ic.className="icon"; ic.textContent = correct? "⭕" : "❌";
+    var ht=document.createElement("span"); ht.textContent = correct? "맞았어요!" : "다시 보면 돼요";
+    head.appendChild(ic); head.appendChild(ht);
+    var why=document.createElement("div"); why.className="why";
+    why.textContent = "‘"+it.word+"’의 알맞은 뜻은 “"+ansText+"”예요.";
+    var pr=document.createElement("div"); pr.className="process";
+    pr.textContent = processNote(it, correct);
+    fb.appendChild(head); fb.appendChild(why); fb.appendChild(pr);
+    var area=document.getElementById("fbArea");
+    area.innerHTML=""; area.appendChild(fb);
+  }
+
+  function onCorrect(it){
+    if(it.difficulty_band){
+      store.bandClears[it.difficulty_band] = (store.bandClears[it.difficulty_band]||0)+1;
+    }
+  }
+
+  /* ---------- 배지 체크 ---------- */
+  function checkBadges(correct){
+    if(store.masteredTotal>=1) ensureBadge("first","🌱","첫 단어");
+    if(store.masteredTotal>=10) ensureBadge("ten","⭐","10단어 숙련");
+    if(G.streak>=5) ensureBadge("streak5","🔥","5연속");
+    if(G.streak>=10) ensureBadge("streak10","⚡","10연속");
+    if(G.floor>=11) ensureBadge("climb10","🗼","10층 등반"); // floor 시작 1 → 10정답 = 11층
+    if(correct && G.hadWrong && G.streak>=3) ensureBadge("comeback","💪","다시 일어서기");
+    // 난이도 밴드 마스터: 같은 밴드 5문항 클리어
+    if(correct && G.current && G.current.difficulty_band){
+      var b=G.current.difficulty_band;
+      if((store.bandClears[b]||0)>=5) ensureBadge(bandBadgeId(b),"🏅",b+" 마스터");
+    }
+  }
+
+  function showBadgePop(text){
+    var host=document.getElementById("badgePop");
+    var el=document.createElement("div"); el.className="badge-pop"; el.textContent="배지 획득 "+text;
+    host.appendChild(el);
+    setTimeout(function(){ el.style.transition="opacity .4s ease, transform .4s ease"; el.style.opacity="0"; el.style.transform="translate(-50%,16px)"; }, 1600);
+    setTimeout(function(){ if(el.parentNode) el.parentNode.removeChild(el); }, 2100);
+  }
+
+  /* ---------- 다음 문항 / 종료 ---------- */
+  function nextQuestion(){
+    var it=pickItem();
+    if(!it){ endSession("모든 단어를 다 풀었어요!"); return; }
+    G.seen[it.id]=true;
+    G.current=it;
+    renderQuestion();
+  }
+
+  function startGame(estimate){
+    if(!ALL.length){ alert("문항 데이터를 불러오지 못했어요. data/items.js 확인이 필요해요."); return; }
+    G=newSession(clampEst(estimate));
+    show(elPlay);
+    nextQuestion();
+  }
+
+  function endSession(line){
+    // bestFloor 갱신
+    var floorReached = G.floor; // 1 + 정답수
+    if(floorReached-1 > store.bestFloor) store.bestFloor = floorReached-1;
+    saveStore(store);
+    // 요약 렌더
+    document.getElementById("sumFloor").textContent = (floorReached-1)+"층";
+    var acc = G.attempts? Math.round(100*G.correct/G.attempts):0;
+    document.getElementById("sumCorrect").textContent = G.correct;
+    document.getElementById("sumAcc").textContent = acc+"%";
+    document.getElementById("sumStreak").textContent = G.bestStreak;
+    document.getElementById("sumLine").textContent = line || (G.correct>0
+      ? "스스로 "+G.correct+"개의 단어를 풀어냈어요."
+      : "괜찮아요. 다음엔 한 층 더 올라가요.");
+    renderBadgeGrid("sumBadges");
+    show(elSummary);
+  }
+
+  function renderBadgeGrid(id){
+    var host=document.getElementById(id);
+    host.innerHTML="";
+    if(!store.badges.length){
+      var p=document.createElement("span"); p.className="chip"; p.textContent="아직 없어요 — 단어를 풀면 배지가 생겨요";
+      host.appendChild(p); return;
+    }
+    store.badges.forEach(function(bid){
+      var m=badgeMeta(bid);
+      var el=document.createElement("span"); el.className="badge";
+      el.innerHTML='<span class="e">'+m.e+'</span>'+m.t;
+      host.appendChild(el);
+    });
+  }
+
+  /* ---------- 보정(calibration) 3문제 ---------- */
+  // 쉬움→중간→어려움 한 문제씩 풀려 시작 추정값을 잡는다.
+  var CAL=null;
+  function calTargets(){
+    // 전체 난이도 분포에서 25% / 50% / 75% 지점
+    var n=ALL.length;
+    return [ ALL[Math.floor(n*0.25)].difficulty,
+             ALL[Math.floor(n*0.50)].difficulty,
+             ALL[Math.floor(n*0.75)].difficulty ];
+  }
+  function startCalibration(){
+    if(!ALL.length){ alert("문항 데이터를 불러오지 못했어요."); return; }
+    CAL = { targets:calTargets(), step:0, seen:{}, est:0, hits:0 };
+    show(elPlay);
+    // 보정 중에는 탑 HUD를 안내문으로
+    document.getElementById("hudBand").textContent = "맞춤 시작 찾는 중…";
+    calNext();
+  }
+  function calPick(target, seen){
+    var best=null, bestD=Infinity;
+    for(var j=0;j<ALL.length;j++){
+      var it=ALL[j]; if(seen[it.id]) continue;
+      var d=Math.abs(it.difficulty-target);
+      if(d<bestD){ bestD=d; best=it; }
+    }
+    return best;
+  }
+  function calNext(){
+    if(CAL.step>=3){ finishCalibration(); return; }
+    var t=CAL.targets[CAL.step];
+    var it=calPick(t, CAL.seen);
+    CAL.seen[it.id]=true;
+    CAL.current=it;
+    // 임시 G 없이 렌더 — renderQuestion 은 G.current 사용하므로 가짜 G 구성
+    G = G || newSession(0);
+    G.current=it; G.attempts=CAL.step; G.answered=false;
+    document.getElementById("floorNum").textContent="?";
+    document.getElementById("hudCorrect").textContent=CAL.hits;
+    document.getElementById("hudStreak").textContent="–";
+    document.getElementById("pbText").textContent="맞춤 시작 ("+(CAL.step+1)+"/3)";
+    document.getElementById("pbFill").style.width=((CAL.step)/3*100)+"%";
+    document.getElementById("towerFill").style.height="0%";
+    // 옵션 렌더
+    renderCalQuestion(it);
+  }
+  function renderCalQuestion(it){
+    document.getElementById("qtype").textContent = TYPE_LABEL[it.type]||it.type;
+    document.getElementById("qidx").textContent = "맞춤 "+(CAL.step+1)+"/3";
+    document.getElementById("qstem").textContent = it.stem;
+    var ctx=document.getElementById("qcontext"); ctx.innerHTML=""; ctx.appendChild(highlightContext(it.context,it.word));
+    var box=document.getElementById("opts"); box.innerHTML="";
+    it.options.forEach(function(opt,i){
+      var b=document.createElement("button"); b.className="opt"; b.setAttribute("data-i",i+1);
+      var num=document.createElement("span"); num.className="num"; num.textContent=(i+1);
+      var tx=document.createElement("span"); tx.textContent=opt;
+      b.appendChild(num); b.appendChild(tx);
+      b.addEventListener("click", function(){ calAnswer(i+1); });
+      box.appendChild(b);
+    });
+    document.getElementById("fbArea").innerHTML="";
+    document.getElementById("nextBtn").classList.add("hidden");
+  }
+  function calAnswer(choice){
+    if(G.answered) return; G.answered=true;
+    var it=CAL.current, correct=(choice===it.answer);
+    document.querySelectorAll("#opts .opt").forEach(function(b){
+      var i=parseInt(b.getAttribute("data-i"),10); b.setAttribute("disabled","disabled");
+      if(i===it.answer){ b.classList.add("correct"); addMark(b,"O"); }
+      else if(i===choice){ b.classList.add("wrong"); addMark(b,"X"); }
+    });
+    if(correct){ CAL.hits++; CAL.est += it.difficulty + 0.6; }
+    else { CAL.est += it.difficulty - 0.6; }
+    // 짧은 피드백(보정에서도 정보적)
+    var fb=document.createElement("div"); fb.className="fb "+(correct?"ok":"no");
+    fb.innerHTML='<div class="head"><span class="icon">'+(correct?"⭕":"❌")+'</span><span>'+(correct?"맞았어요!":"다시 보면 돼요")+'</span></div>'+
+                 '<div class="why">‘'+it.word+'’의 뜻은 “'+it.options[it.answer-1]+'”예요.</div>';
+    var area=document.getElementById("fbArea"); area.innerHTML=""; area.appendChild(fb);
+    CAL.step++;
+    var nb=document.getElementById("nextBtn");
+    nb.textContent = CAL.step>=3 ? "내 시작 층으로 ▲" : "다음 ▶";
+    nb.classList.remove("hidden"); nb.focus();
+  }
+  function finishCalibration(){
+    var est = CAL.est/3; // 평균 추정
+    CAL=null;
+    startGame(est);
+  }
+
+  /* ---------- 시작 화면 채우기 ---------- */
+  function renderStart(){
+    var acc = store.attemptsTotal? Math.round(100*store.correctTotal/store.attemptsTotal):0;
+    document.getElementById("prevMastered").textContent = store.masteredTotal+"개";
+    document.getElementById("prevAcc").textContent = store.attemptsTotal? acc+"%":"–";
+    // 진척바: 50단어를 한 칸 기준으로
+    document.getElementById("prevFill").style.width = Math.min(100,(store.masteredTotal/50*100))+"%";
+    renderBadgeGrid("startBadges");
+  }
+
+  /* ---------- 이벤트 ---------- */
+  document.getElementById("gradeRow").addEventListener("click", function(e){
+    var b=e.target.closest("button[data-grade]"); if(!b) return;
+    var g=parseInt(b.getAttribute("data-grade"),10);
+    // 해당 학년 문항들의 난이도 중앙값을 시작 추정값으로
+    var ds=ALL.filter(function(it){return it.grade===g;}).map(function(it){return it.difficulty;}).sort(function(a,b){return a-b;});
+    var est = ds.length? ds[Math.floor(ds.length/2)] : 0;
+    startGame(est);
+  });
+  document.getElementById("calBtn").addEventListener("click", startCalibration);
+  document.getElementById("nextBtn").addEventListener("click", function(){
+    if(CAL){ calNext(); } else { nextQuestion(); }
+  });
+  document.getElementById("quitBtn").addEventListener("click", function(){ endSession(); });
+  document.getElementById("againBtn").addEventListener("click", function(){
+    // 직전 추정값을 유지해 한 번 더
+    var est = G? G.estimate : 0;
+    startGame(est);
+  });
+  document.getElementById("homeBtn").addEventListener("click", function(){ renderStart(); show(elStart); });
+  document.getElementById("resetBtn").addEventListener("click", function(){
+    if(confirm("지금까지의 기록과 배지를 모두 지울까요?")){
+      store={ masteredTotal:0, attemptsTotal:0, correctTotal:0, bestFloor:0, badges:[], bandClears:{} };
+      saveStore(store); renderStart();
+    }
+  });
+
+  // 키보드: 숫자 1~5 응답, Enter 다음
+  document.addEventListener("keydown", function(e){
+    if(elPlay.classList.contains("hidden")) return;
+    if(e.key>="1" && e.key<="5"){
+      var n=parseInt(e.key,10);
+      if(CAL){ if(!G.answered) calAnswer(n); }
+      else if(G && !G.answered){ answer(n); }
+    }else if(e.key==="Enter"){
+      var nb=document.getElementById("nextBtn");
+      if(!nb.classList.contains("hidden")) nb.click();
+    }
+  });
+
+  /* ---------- 부팅 ---------- */
+  renderStart();
+  show(elStart);
+})();
+</script>
+</body>
+</html>

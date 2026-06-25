@@ -1,0 +1,101 @@
+<!doctype html>
+<!-- 대표 이미지 스타일 예시 (넣기 전 방향 선택용). 전부 코드 생성 도트아트 — 외부 의존성/이미지파일 0. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>대표 이미지 스타일 예시 — 도트/레트로</title>
+<style>
+:root{--bg:#0f1420;--surface:#1a2233;--surface2:#232d42;--line:#33405c;--text:#eaf0fb;--muted:#9fb0cc;--brand:#5b8cff;--brand2:#7c5cff;--ok:#3ecf8e;--no:#ff6b6b;--warn:#ffcc66;--font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;}
+*{box-sizing:border-box;-webkit-text-size-adjust:100%}
+html,body{overflow-x:hidden}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1a2440,#0f1420);background-attachment:fixed;color:var(--text);font-family:var(--font);line-height:1.5}
+.wrap{max-width:1040px;margin:0 auto;padding:24px 16px 70px}
+h1{font-size:1.5rem;margin:.2em 0}
+.sub{color:var(--muted);margin:0 0 6px;font-size:.93rem}
+h2{font-size:1.15rem;margin:30px 0 4px}
+.styleNote{color:var(--muted);font-size:.86rem;margin:0 0 14px}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+/* 레트로 게임팩 카드 */
+.cart{background:linear-gradient(180deg,#202a40,#161d2e);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.screen{background:#0b0f1a;border:3px solid #2c3954;border-radius:8px;padding:10px;display:flex;align-items:center;justify-content:center;min-height:128px;image-rendering:pixelated}
+.cart .name{margin-top:9px;font-weight:700;font-size:.95rem}
+.cart .lever{display:inline-block;margin-top:5px;font-size:.7rem;color:#0f1420;background:var(--warn);border-radius:999px;padding:2px 8px}
+svg{image-rendering:pixelated;display:block}
+.pick{margin-top:28px;padding:16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;font-size:.92rem}
+.pick b{color:var(--brand)}
+code{background:#0b0f1a;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>대표 이미지 스타일 예시 <span style="color:var(--muted);font-weight:400;font-size:.9rem">— 넣기 전 방향 선택</span></h1>
+  <p class="sub">게임별 대표 이미지를 <b>도트/레트로 게임팩</b> 느낌으로. 아래 3가지 방향 중 하나(또는 혼합)를 고르면 14개 전체에 적용해 런처 카드에 넣겠습니다. 전부 <b>코드 생성(SVG)</b> — 외부 이미지 파일·의존성 0, 선명하게 확대돼요.</p>
+
+  <h2>스타일 A — 표상형 도트 (그려진 픽셀 아이콘)</h2>
+  <p class="styleNote">무엇을 하는 게임인지 한눈에. 8~16비트 캐릭터/오브젝트.</p>
+  <div class="row" id="rowA"></div>
+
+  <h2>스타일 B — 추상 엠블럼 (시드 기반 대칭 도트)</h2>
+  <p class="styleNote">게임마다 고유한 추상 문양. "약간 추상화해서 도트" 방향. 레버 색으로 톤 통일.</p>
+  <div class="row" id="rowB"></div>
+
+  <h2>스타일 C — 모자이크 타일 (틈새 있는 스테인드글라스풍)</h2>
+  <p class="styleNote">같은 아이콘을 타일로 — 옛날 게임팩 라벨 느낌의 모자이크.</p>
+  <div class="row" id="rowC"></div>
+
+  <div class="pick">
+    <b>다음 단계</b>: 마음에 드는 스타일(<code>A</code>/<code>B</code>/<code>C</code>)과 톤을 알려주세요. 고르면 14개 게임 전부에 맞춰 그려 런처 카드에 넣고, 설명은 <b>카드 호버(데스크톱)</b> + <b>물음표(?) 탭(모바일)</b>으로 띄우는 안을 함께 적용합니다.<br><br>
+    대안: 실사풍 AI 생성 이미지(제미나이/이미지 모델)도 가능하지만 (1) 이미지 파일이 늘고 (2) 14개 톤 일관성 잡기가 어렵고 (3) 게임이 자기완결 단일 HTML이라 에셋 관리가 생깁니다. 그래도 원하면 프로젝트의 Gemini 접근으로 이미지 생성 가능 여부부터 확인해 한두 장 샘플을 비교해 드릴게요.
+  </div>
+</div>
+
+<script>
+// ── 픽셀 렌더러 ───────────────────────────────────────────────
+function pixelSVG(map, pal, px){
+  const h=map.length, w=Math.max(...map.map(r=>r.length));
+  let r="";
+  for(let y=0;y<h;y++){const row=map[y]; for(let x=0;x<w;x++){const c=row[x]||"."; const col=pal[c]; if(col) r+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${col}"/>`;}}
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w*px}" height="${h*px}" shape-rendering="crispEdges">${r}</svg>`;
+}
+// 모자이크: 채워진 칸을 틈새 있는 타일로, 밝기 살짝 변주
+function mosaicSVG(map, pal, px, seedBase){
+  const h=map.length, w=Math.max(...map.map(r=>r.length));
+  let s=(seedBase||7)>>>0; const rnd=()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  let r="";
+  for(let y=0;y<h;y++){const row=map[y]; for(let x=0;x<w;x++){const c=row[x]||"."; const col=pal[c]; if(col){const j=0.12,g=0.14; const op=(0.82+rnd()*0.18).toFixed(2); r+=`<rect x="${(x+g/2).toFixed(2)}" y="${(y+g/2).toFixed(2)}" width="${(1-g).toFixed(2)}" height="${(1-g).toFixed(2)}" rx="0.18" fill="${col}" opacity="${op}"/>`;}}}
+  return `<svg viewBox="0 0 ${w} ${h}" width="${w*px}" height="${h*px}">${r}</svg>`;
+}
+// 추상 대칭 엠블럼
+function emblemSVG(seed, colors, n, px){
+  let s=seed>>>0; const rnd=()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+  const half=Math.ceil(n/2); let r=`<rect x="0" y="0" width="${n}" height="${n}" fill="#0b0f1a"/>`;
+  for(let y=0;y<n;y++)for(let x=0;x<half;x++){ if(rnd()<0.52){const col=colors[(rnd()*colors.length)|0]; r+=`<rect x="${x}" y="${y}" width="1" height="1" fill="${col}"/>`; r+=`<rect x="${n-1-x}" y="${y}" width="1" height="1" fill="${col}"/>`;}}
+  return `<svg viewBox="0 0 ${n} ${n}" width="${n*px}" height="${n*px}" shape-rendering="crispEdges">${r}</svg>`;
+}
+
+// ── 예시 아이콘 4종 (16×16, 표상형) ──────────────────────────
+const ICONS = {
+  tower: { name:"숙련의 탑", lever:"유능감·숙달", seed:101, colors:["#5b8cff","#7c5cff","#eaf0fb"],
+    pal:{K:"#0b0f1a",B:"#5b8cff",b:"#8fb0ff",w:"#ffe27a",F:"#ff6b6b"},
+    map:["................",".......FF.......",".......Fw.......","......KKKK......","......KbbK......","......KBBK......","......KbbK......",".....KKKKKK.....",".....KBwBBK.....",".....KBBwBK.....",".....KKKKKK.....","....KKKKKKKK....","....KBwBBwBK....","....KBBBBBBK....","....KKKKKKKK....","................"]},
+  lens: { name:"뜻 탐정", lever:"호기심·탐구", seed:202, colors:["#ffcc66","#5b8cff","#eaf0fb"],
+    pal:{K:"#0b0f1a",G:"#bfe0ff",g:"#7fb3e8",H:"#a06a3a"},
+    map:["................","....KKKK........","...KggggK.......","..KgGGGGgK......","..KGGGGGGK......","..KgGGGGgK......","..KGGGGGGK......","...KggggK.......","....KKKKK.......",".......KKH......","........KKH.....",".........KKH....","..........KKH...","...........KK...","................","................"]},
+  sprout: { name:"단어 정원", lever:"자율성·흥미", seed:303, colors:["#3ecf8e","#7c5cff","#ffcc66"],
+    pal:{K:"#0b0f1a",L:"#3ecf8e",l:"#9be8c4",S:"#2e9e6b",D:"#5a4632"},
+    map:["................",".......K........","......KLK..K....",".....KLLlKKLK...","....KLLllKLlK...",".....KLLKKLK....","......KSKKK.....","......KSK.......","......KSK.......","......KSSK......",".....DDDDDD.....","....DDDDDDDD....","....DDDDDDDD....",".....DDDDDD....."," ...............","................"]},
+  boss: { name:"보스전", lever:"외적보상·도전", seed:404, colors:["#ff6b6b","#7c5cff","#ffe27a"],
+    pal:{K:"#0b0f1a",P:"#7c5cff",E:"#eaf0fb",e:"#0b0f1a",T:"#ffe27a"},
+    map:["................","..K..K..K..K....",".KKP.KPP.KPKK...",".KPPPPPPPPPPK...",".KPEEPPPPEEPK...",".KPePPPPPPePK...",".KPPPPPPPPPPK...",".KPPPPPPPPPPK...",".KPTPTPTPTPPK...",".KPPPPPPPPPPK...","..KPPPPPPPPK....","...KKKKKKKK.....","................","................","................","................"]},
+};
+const leverColors={"유능감·숙달":["#5b8cff","#8fb0ff","#eaf0fb"],"호기심·탐구":["#ffcc66","#ffe27a","#5b8cff"],"자율성·흥미":["#3ecf8e","#9be8c4","#7c5cff"],"외적보상·도전":["#ff6b6b","#ffb1b1","#7c5cff"]};
+function cart(inner, name, lever){return `<div class="cart"><div class="screen">${inner}</div><div class="name">${name}</div><div class="lever">${lever}</div></div>`;}
+
+const keys=Object.keys(ICONS);
+document.getElementById("rowA").innerHTML = keys.map(k=>{const i=ICONS[k]; return cart(pixelSVG(i.map,i.pal,8), i.name, i.lever);}).join("");
+document.getElementById("rowB").innerHTML = keys.map(k=>{const i=ICONS[k]; return cart(emblemSVG(i.seed, leverColors[i.lever], 9, 14), i.name, i.lever);}).join("");
+document.getElementById("rowC").innerHTML = keys.map(k=>{const i=ICONS[k]; return cart(mosaicSVG(i.map,i.pal,8,i.seed), i.name, i.lever);}).join("");
+</script>
+</body>
+</html>

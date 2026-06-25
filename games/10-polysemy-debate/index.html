@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<!--
+  게임 이름: 다의어 설득 토론 (Polysemy Persuasion Debate)
+  동기 지렛대(lever): 관련성(relatedness) + 호기심(curiosity) → 깊은 처리(deep processing)
+                      두 사람이 서로 설득하며 합의에 이르는 과정 자체가 단어 의미를 깊이 따지게 만든다.
+  사용 문항 유형:
+    - 다 (다의어 변별): 5개 문장 중 밑줄 단어의 '뜻이 다른 하나'를 고름 (주 유형, 17개 — 소량 풀)
+    - 마 (오용 탐지): 5개 문장 중 단어의 '쓰임이 어색한 하나'를 고름 (보충 유형, 45개)
+    두 유형 모두 context=null, options=문장 5개, answer=1-indexed.
+    풀 소진 시 셔플 후 순환(cycle/reshuffle).
+  match → cultivate 처리:
+    설득·합의는 깊은 처리이자 관계적 동기. '동의 보너스'와 '정답 보너스'를 분리하고,
+    "동의 + 정답"일 때 최대 보상을 주어 협력 자체를 강화(cultivate)한다.
+    오답이어도 함께 의미를 따진 과정을 격려하고 reflection 프롬프트로 깊은 처리를 유도한다.
+  로컬 2인용. 서버/외부 라이브러리/CDN 없음. file:// 직접 열기 동작.
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>다의어 설득 토론</title>
+<style>
+  :root{
+    --bg:#0f1420;--surface:#1a2233;--surface2:#232d42;--line:#33405c;
+    --text:#eaf0fb;--muted:#9fb0cc;--brand:#5b8cff;--brand2:#7c5cff;
+    --ok:#3ecf8e;--no:#ff6b6b;--warn:#ffcc66;
+    --r:16px;--pad:18px;
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+    --p1:#5b8cff; /* 플레이어 1 강조색 */
+    --p2:#7c5cff; /* 플레이어 2 강조색 */
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg);color:var(--text);font-family:var(--font);
+    line-height:1.6;font-size:17px;
+    min-height:100vh;min-height:100dvh;
+    display:flex;flex-direction:column;align-items:center;
+    padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap{width:100%;max-width:560px;padding:16px 14px 40px;}
+  h1{font-size:1.45rem;margin:.2em 0 .1em;letter-spacing:-.01em;}
+  h2{font-size:1.15rem;margin:.2em 0;}
+  p{margin:.5em 0;}
+  .muted{color:var(--muted);}
+  .small{font-size:.9rem;}
+  .center{text-align:center;}
+
+  /* 카드 */
+  .card{
+    background:var(--surface);border:1px solid var(--line);
+    border-radius:var(--r);padding:var(--pad);margin:14px 0;
+  }
+  .card2{background:var(--surface2);}
+
+  /* 버튼 */
+  button{
+    font-family:inherit;font-size:1rem;color:var(--text);
+    background:var(--surface2);border:1px solid var(--line);
+    border-radius:12px;padding:13px 16px;cursor:pointer;
+    min-height:48px;width:100%;transition:transform .05s, background .15s, border-color .15s;
+  }
+  button:active{transform:scale(.985);}
+  button:focus-visible{outline:3px solid var(--brand);outline-offset:2px;}
+  .btn-primary{background:linear-gradient(135deg,var(--brand),var(--brand2));border:none;font-weight:700;}
+  .btn-primary:disabled{opacity:.4;cursor:not-allowed;}
+  .btn-ghost{background:transparent;}
+  .row{display:flex;gap:10px;}
+  .row>button{width:auto;flex:1;}
+
+  /* 선택지(문장) */
+  .opt{
+    text-align:left;display:flex;align-items:flex-start;gap:12px;
+    background:var(--surface2);border:1px solid var(--line);
+    border-radius:14px;padding:14px;margin:10px 0;line-height:1.55;
+    font-size:1.05rem;
+  }
+  .opt .num{
+    flex:0 0 auto;width:30px;height:30px;border-radius:50%;
+    display:grid;place-items:center;font-weight:800;font-size:1rem;
+    background:var(--bg);border:1px solid var(--line);color:var(--muted);
+  }
+  .opt .txt{flex:1;}
+  .opt .txt b{color:var(--warn);font-weight:800;}
+  .opt[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%, var(--surface2));}
+  .opt[aria-pressed="true"] .num{background:var(--accent);color:#0b101b;border-color:var(--accent);}
+  /* 결과 강조 */
+  .opt.correct{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%, var(--surface2));}
+  .opt.chosen-wrong{border-color:var(--no);background:color-mix(in srgb,var(--no) 12%, var(--surface2));}
+  .tag{font-size:.78rem;font-weight:800;padding:2px 8px;border-radius:999px;margin-left:6px;white-space:nowrap;}
+  .tag.ok{background:var(--ok);color:#0b101b;}
+  .tag.no{background:var(--no);color:#fff;}
+  .tag.pick{background:var(--line);color:var(--text);}
+
+  /* 플레이어 배지 */
+  .pbadge{display:inline-flex;align-items:center;gap:8px;font-weight:800;}
+  .dot{width:14px;height:14px;border-radius:50%;display:inline-block;}
+  .p1 .dot,.p1 .accentbar{background:var(--p1);}
+  .p2 .dot,.p2 .accentbar{background:var(--p2);}
+  .accentbar{height:6px;border-radius:999px;width:48px;margin:6px 0;}
+
+  /* 진행 표시 */
+  .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.92rem;}
+  .phase-pills{display:flex;gap:6px;}
+  .pill{font-size:.72rem;padding:4px 9px;border-radius:999px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);}
+  .pill.active{background:var(--brand);color:#0b101b;border-color:var(--brand);font-weight:800;}
+
+  /* 타이머 */
+  .timer{
+    text-align:center;font-variant-numeric:tabular-nums;
+    font-size:3.2rem;font-weight:800;letter-spacing:.02em;margin:.1em 0;
+  }
+  .timer.low{color:var(--warn);}
+  .timerbar{height:10px;border-radius:999px;background:var(--surface2);overflow:hidden;border:1px solid var(--line);}
+  .timerbar>i{display:block;height:100%;background:var(--warn);width:100%;transition:width 1s linear;}
+
+  /* 핸드오프 커버 */
+  .cover{text-align:center;padding:26px 16px;}
+  .cover .big{font-size:1.3rem;font-weight:800;margin:.3em 0;}
+
+  /* 설정 작은 입력 */
+  .seg{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;}
+  .seg button{width:auto;flex:1 1 calc(33% - 8px);min-width:90px;padding:11px 8px;font-size:.95rem;}
+  .seg button[aria-pressed="true"]{background:var(--brand);color:#0b101b;border-color:var(--brand);font-weight:800;}
+  label.fld{display:block;margin:14px 0 4px;font-weight:700;}
+
+  .reveal-box{border-left:5px solid var(--brand);padding-left:14px;margin:10px 0;}
+  .scoreline{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);}
+  .scoreline:last-child{border-bottom:none;}
+  .bonus{font-weight:800;}
+  .bonus.pos{color:var(--ok);}
+  .feedback-icon{font-size:2.6rem;line-height:1;text-align:center;margin:4px 0;}
+  .hidden{display:none !important;}
+  .kbdhint{font-size:.8rem;color:var(--muted);margin-top:6px;}
+  .total{font-size:2rem;font-weight:800;}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;color:var(--muted);margin-top:6px;}
+</style>
+</head>
+<body>
+<div class="wrap" id="app" aria-live="polite"></div>
+
+<!-- 데이터: window.VOCAB_ITEMS 전역 주입 -->
+<script src="../../data/items.js"></script>
+<script>
+"use strict";
+
+/* ===================== 상태 ===================== */
+var ALL = Array.isArray(window.VOCAB_ITEMS) ? window.VOCAB_ITEMS : [];
+
+var state = {
+  mode: "mixed",        // "다" | "마" | "mixed"
+  grade: "all",         // "all" | 3 | 4 | 5 | 6
+  debateSec: 60,        // 토론 타이머 길이(초)
+  pool: [],             // 현재 라운드용 문항 큐
+  used: 0,              // 순환 카운트
+  item: null,           // 현재 문항
+  picks: [null, null],  // 플레이어별 비공개 선택 (1-indexed)
+  joint: null,          // 합의 선택 (1-indexed)
+  scores: [0, 0],       // 누적 점수 (공유 점수지만 두 칸 동일 — 협력 점수)
+  teamScore: 0,         // 팀 누적 점수
+  rounds: 0,            // 진행한 라운드 수
+  timerId: null
+};
+
+var app = document.getElementById("app");
+
+/* ===================== 유틸 ===================== */
+function shuffle(a){
+  a = a.slice();
+  for (var i = a.length - 1; i > 0; i--){
+    var j = Math.floor(Math.random() * (i + 1));
+    var t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+function buildPool(){
+  var list = ALL.filter(function(it){
+    if (state.mode === "다") return it.type === "다";
+    if (state.mode === "마") return it.type === "마";
+    return it.type === "다" || it.type === "마"; // mixed
+  });
+  if (state.grade !== "all"){
+    list = list.filter(function(it){ return it.grade === state.grade; });
+  }
+  return shuffle(list);
+}
+
+// 문장 안의 word를 굵게 표시. 텍스트는 escape 후 안전 처리.
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+// 정규식 특수문자 escape 보조
+function reEscape(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+// 문장 안에서 word(또는 그 활용형)를 찾아 굵게 표시.
+// 사전형 용언(…다)은 문장에서 활용되어 정확히 일치하지 않으므로,
+// 어간(끝 '다'를 뗀 부분)으로도 매칭해 가장 긴 형태를 굵게 처리한다.
+function highlightWord(sentence, word){
+  var esc = escapeHtml(sentence);
+  if (!word) return esc;
+
+  // 1) 후보 패턴 목록: 원형 우선, 그다음 어간(용언일 때만)
+  var raw = String(word);
+  var patterns = [reEscape(raw)];
+  // '…다'로 끝나는 용언이면 어간 + 흔한 활용 어미를 한 덩어리로 잡는다.
+  if (raw.length >= 3 && raw.charAt(raw.length - 1) === "다"){
+    var stem = raw.slice(0, -1); // 끝 '다' 제거
+    if (stem.length >= 1){
+      // 어간 + (뒤따르는 한글 어미 0개 이상)을 한 토큰으로 굵게
+      patterns.push(reEscape(stem) + "[가-힣]*");
+    }
+    // 어간 마지막 음절이 활용으로 축약/변형되는 경우 대비
+    // (예: '가까이하다' → '가까이한'): 어간에서 끝 음절을 떼고 뒤 음절 1개 이상을 요구.
+    if (stem.length >= 2){
+      patterns.push(reEscape(stem.slice(0, -1)) + "[가-힣]+");
+    }
+  }
+
+  var combined;
+  try {
+    combined = new RegExp("(" + patterns.join("|") + ")", "g");
+  } catch(e){
+    return esc;
+  }
+
+  // 2) escape된 문장에서 매칭(한글은 escape 영향 없음). 가장 먼저 매칭되는 패턴이
+  //    원형이므로 정렬상 원형이 우선되도록 patterns 순서를 유지.
+  var out = "";
+  var last = 0;
+  var m;
+  combined.lastIndex = 0;
+  while ((m = combined.exec(esc)) !== null){
+    out += esc.slice(last, m.index) + "<b>" + m[0] + "</b>";
+    last = m.index + m[0].length;
+    if (m[0].length === 0){ combined.lastIndex++; } // 안전장치
+  }
+  out += esc.slice(last);
+  return out;
+}
+
+function nextItem(){
+  if (state.pool.length === 0){
+    state.pool = buildPool();
+    state.used = 0;
+  }
+  if (state.pool.length === 0) return null; // 해당 조건에 문항 없음
+  // 순환: 인덱스 used를 사용, 끝나면 셔플 재시작
+  if (state.used >= state.pool.length){
+    state.pool = shuffle(state.pool);
+    state.used = 0;
+  }
+  var it = state.pool[state.used];
+  state.used++;
+  return it;
+}
+
+function typeLabel(t){
+  return t === "다" ? "다의어 변별" : "오용 탐지";
+}
+function promptForType(t){
+  return t === "다"
+    ? "5개 문장 중 밑줄 친 낱말의 <b>뜻이 다른 하나</b>를 찾아라"
+    : "5개 문장 중 밑줄 친 낱말의 <b>쓰임이 어색한 하나</b>를 찾아라";
+}
+
+function clearTimer(){
+  if (state.timerId){ clearInterval(state.timerId); state.timerId = null; }
+}
+
+/* ===================== 화면들 ===================== */
+
+// 시작/설정
+function renderHome(){
+  clearTimer();
+  var html = ''
+  + '<h1>다의어 설득 토론 🗣️</h1>'
+  + '<p class="muted">둘이서 함께 푸는 어휘 게임. 각자 몰래 범인(정답 문장)을 고른 뒤, 서로 설득해 <b>하나의 답</b>으로 합의해요.</p>'
+  + '<div class="card">'
+    + '<label class="fld">문항 종류</label>'
+    + '<div class="seg" id="seg-mode" role="group" aria-label="문항 종류">'
+      + '<button data-mode="mixed">섞기</button>'
+      + '<button data-mode="다">뜻이 다른 하나 (다의어)</button>'
+      + '<button data-mode="마">쓰임이 어색한 하나 (오용)</button>'
+    + '</div>'
+    + '<label class="fld">학년</label>'
+    + '<div class="seg" id="seg-grade" role="group" aria-label="학년">'
+      + '<button data-grade="all">전체</button>'
+      + '<button data-grade="3">3학년</button>'
+      + '<button data-grade="4">4학년</button>'
+      + '<button data-grade="5">5학년</button>'
+      + '<button data-grade="6">6학년</button>'
+    + '</div>'
+    + '<label class="fld">토론 시간</label>'
+    + '<div class="seg" id="seg-sec" role="group" aria-label="토론 시간">'
+      + '<button data-sec="30">30초</button>'
+      + '<button data-sec="60">60초</button>'
+      + '<button data-sec="90">90초</button>'
+      + '<button data-sec="0">시간 없음</button>'
+    + '</div>'
+  + '</div>'
+  + '<div class="card card2">'
+    + '<h2>이렇게 진행돼요</h2>'
+    + '<p class="small">① <b>비공개 선택</b> — 한 사람씩 몰래 답을 고름 (서로 안 보이게)<br>'
+    + '② <b>토론</b> — 왜 그렇게 봤는지 이야기하며 설득<br>'
+    + '③ <b>합의</b> — 둘이 함께 하나의 답을 확정<br>'
+    + '④ <b>공개</b> — 정답과 설명 확인</p>'
+    + '<p class="small muted">동의하면 보너스, 정답이면 보너스 — <b>동의하고 맞히면 최고 점수!</b></p>'
+  + '</div>'
+  + '<button class="btn-primary" id="startBtn">시작하기</button>'
+  + '<p class="center small muted" id="poolInfo"></p>';
+  app.innerHTML = html;
+
+  // 세그먼트 상태 반영 함수
+  function paintSeg(){
+    setPressed("seg-mode", "mode", state.mode);
+    setPressed("seg-grade", "grade", state.grade);
+    setPressed("seg-sec", "sec", String(state.debateSec));
+    var n = buildPool().length;
+    document.getElementById("poolInfo").textContent =
+      n > 0 ? ("선택한 조건에 문항 " + n + "개") : "이 조건에는 문항이 없어요. 조건을 바꿔 보세요.";
+    document.getElementById("startBtn").disabled = n === 0;
+  }
+  function setPressed(groupId, attr, val){
+    var g = document.getElementById(groupId);
+    var btns = g.querySelectorAll("button");
+    for (var i=0;i<btns.length;i++){
+      btns[i].setAttribute("aria-pressed", String(btns[i].getAttribute("data-"+attr) === String(val)));
+    }
+  }
+
+  document.getElementById("seg-mode").addEventListener("click", function(e){
+    var b = e.target.closest("button"); if(!b) return;
+    state.mode = b.getAttribute("data-mode"); paintSeg();
+  });
+  document.getElementById("seg-grade").addEventListener("click", function(e){
+    var b = e.target.closest("button"); if(!b) return;
+    var g = b.getAttribute("data-grade");
+    state.grade = (g === "all") ? "all" : parseInt(g, 10); paintSeg();
+  });
+  document.getElementById("seg-sec").addEventListener("click", function(e){
+    var b = e.target.closest("button"); if(!b) return;
+    state.debateSec = parseInt(b.getAttribute("data-sec"), 10); paintSeg();
+  });
+  document.getElementById("startBtn").addEventListener("click", startGame);
+
+  paintSeg();
+}
+
+function startGame(){
+  state.pool = buildPool();
+  state.used = 0;
+  state.scores = [0,0];
+  state.teamScore = 0;
+  state.rounds = 0;
+  beginRound();
+}
+
+function beginRound(){
+  clearTimer();
+  state.item = nextItem();
+  state.picks = [null, null];
+  state.joint = null;
+  if (!state.item){ renderHome(); return; }
+  renderPrivatePick(0);
+}
+
+// 공통: 문항 헤더 + 선택지 렌더 (mode: "pick0"/"pick1"/"joint"/"reveal")
+function renderOptions(container, opts){
+  // opts: { selectable, accentVar, selectedIdx, onSelect, revealData }
+  var it = state.item;
+  var html = "";
+  for (var i = 0; i < it.options.length; i++){
+    var n = i + 1;
+    html += renderOneOption(it, i, n, opts);
+  }
+  container.innerHTML = html;
+
+  if (opts.selectable){
+    var btns = container.querySelectorAll(".opt");
+    for (var k=0;k<btns.length;k++){
+      btns[k].addEventListener("click", function(){
+        opts.onSelect(parseInt(this.getAttribute("data-idx"), 10));
+      });
+    }
+  }
+}
+
+function renderOneOption(it, i, n, opts){
+  var sentence = highlightWord(it.options[i], it.word);
+  var pressed = (opts.selectedIdx === n);
+  var cls = "opt";
+  var extraTag = "";
+  if (opts.revealData){
+    var rd = opts.revealData;
+    if (n === it.answer) cls += " correct";
+    // 합의 답이 오답이면 표시
+    if (n === rd.joint && n !== it.answer) cls += " chosen-wrong";
+    if (n === it.answer) extraTag += '<span class="tag ok">정답</span>';
+    if (n === rd.p1) extraTag += '<span class="tag pick">1P</span>';
+    if (n === rd.p2) extraTag += '<span class="tag pick">2P</span>';
+    if (n === rd.joint) extraTag += '<span class="tag ' + (n===it.answer?'ok':'no') + '">합의</span>';
+  }
+  var accentStyle = opts.accentVar ? ('style="--accent:' + opts.accentVar + '"') : '';
+  var roleAttr = opts.selectable ? 'role="button" tabindex="0"' : '';
+  return ''
+    + '<div class="' + cls + '" data-idx="' + n + '" ' + accentStyle + ' '
+    + (opts.selectable ? 'aria-pressed="' + pressed + '"' : '')
+    + ' ' + roleAttr + '>'
+      + '<span class="num">' + n + '</span>'
+      + '<span class="txt">' + sentence + extraTag + '</span>'
+    + '</div>';
+}
+
+/* ---------- PHASE 1: 비공개 선택 ---------- */
+function renderPrivatePick(playerIdx){
+  clearTimer();
+  var it = state.item;
+  var pClass = playerIdx === 0 ? "p1" : "p2";
+  var pName = playerIdx === 0 ? "플레이어 1" : "플레이어 2";
+  var accent = playerIdx === 0 ? "var(--p1)" : "var(--p2)";
+
+  var html = ''
+  + phaseHeader(1)
+  + '<div class="card ' + pClass + '">'
+    + '<div class="accentbar"></div>'
+    + '<div class="pbadge"><span class="dot"></span>' + pName + '의 차례 (몰래 선택)</div>'
+    + '<p class="muted small">' + escapeHtml(pName) + '만 보고 고르세요. 다른 사람은 화면을 보지 마세요.</p>'
+  + '</div>'
+  + caseCard()
+  + '<div id="opts"></div>'
+  + '<button class="btn-primary" id="confirmPick" disabled>이 답으로 결정 ✓</button>'
+  + '<p class="kbdhint">키보드: 1~5로 선택, Enter로 결정</p>';
+  app.innerHTML = html;
+
+  var selected = { n: null };
+  renderOptions(document.getElementById("opts"), {
+    selectable: true,
+    accentVar: accent,
+    selectedIdx: null,
+    onSelect: function(n){
+      selected.n = n;
+      // 다시 그려 선택 표시
+      paintSelection(n, accent);
+      document.getElementById("confirmPick").disabled = false;
+    }
+  });
+
+  function paintSelection(n, accent){
+    var opts = document.querySelectorAll("#opts .opt");
+    for (var i=0;i<opts.length;i++){
+      var idx = parseInt(opts[i].getAttribute("data-idx"),10);
+      opts[i].setAttribute("aria-pressed", String(idx === n));
+    }
+  }
+
+  document.getElementById("confirmPick").addEventListener("click", function(){
+    if (selected.n == null) return;
+    state.picks[playerIdx] = selected.n;
+    if (playerIdx === 0){
+      renderHandoff(); // 1P → 2P 핸드오프 커버
+    } else {
+      renderDebate();  // 둘 다 선택 완료 → 토론
+    }
+  });
+
+  // 키보드 조작
+  app.onkeydown = function(e){
+    if (e.key >= "1" && e.key <= "5"){
+      var n = parseInt(e.key, 10);
+      if (n <= it.options.length){
+        selected.n = n; paintSelection(n, accent);
+        document.getElementById("confirmPick").disabled = false;
+      }
+    } else if (e.key === "Enter" && selected.n != null){
+      document.getElementById("confirmPick").click();
+    }
+  };
+}
+
+// 1P 선택 후 가림막
+function renderHandoff(){
+  clearTimer();
+  app.onkeydown = null;
+  var html = ''
+  + phaseHeader(1)
+  + '<div class="card cover">'
+    + '<div class="feedback-icon">🙈</div>'
+    + '<div class="big">플레이어 1 선택 완료!</div>'
+    + '<p class="muted">기기를 <b class="p2" style="color:var(--p2)">플레이어 2</b>에게 넘겨 주세요.<br>플레이어 1의 선택은 비밀이에요.</p>'
+    + '<button class="btn-primary" id="toP2">플레이어 2 준비 완료 →</button>'
+  + '</div>';
+  app.innerHTML = html;
+  document.getElementById("toP2").addEventListener("click", function(){
+    renderPrivatePick(1);
+  });
+}
+
+/* ---------- PHASE 2: 토론 ---------- */
+function renderDebate(){
+  clearTimer();
+  app.onkeydown = null;
+  var noTimer = (state.debateSec === 0);
+  var html = ''
+  + phaseHeader(2)
+  + '<div class="card center">'
+    + '<h2>토론 시간 💬</h2>'
+    + '<p class="muted">서로 왜 그렇게 생각하는지 이야기해 보세요.<br>설득해서 마음을 바꿔도 좋아요.</p>'
+    + (noTimer ? '' :
+        '<div class="timer" id="timer">' + fmt(state.debateSec) + '</div>'
+        + '<div class="timerbar"><i id="tbar"></i></div>')
+  + '</div>'
+  + caseCard()
+  + '<button class="btn-primary" id="toJoint">' + (noTimer ? '합의하러 가기 →' : '토론 끝 — 합의하러 가기 →') + '</button>';
+  app.innerHTML = html;
+
+  document.getElementById("toJoint").addEventListener("click", function(){
+    clearTimer();
+    renderJoint();
+  });
+
+  if (!noTimer){
+    var remain = state.debateSec;
+    var total = state.debateSec;
+    var tEl = document.getElementById("timer");
+    var bar = document.getElementById("tbar");
+    bar.style.width = "100%";
+    state.timerId = setInterval(function(){
+      remain--;
+      if (tEl){
+        tEl.textContent = fmt(remain);
+        if (remain <= 10) tEl.classList.add("low");
+      }
+      if (bar) bar.style.width = Math.max(0, (remain/total)*100) + "%";
+      if (remain <= 0){
+        clearTimer();
+        renderJoint(); // 시간 종료 시 자동 진행
+      }
+    }, 1000);
+  }
+}
+
+function fmt(s){
+  if (s < 0) s = 0;
+  var m = Math.floor(s/60), ss = s%60;
+  return (m>0 ? (m+":"+(ss<10?"0":"")+ss) : (s+"초"));
+}
+
+/* ---------- PHASE 3: 합의 ---------- */
+function renderJoint(){
+  clearTimer();
+  var it = state.item;
+  var html = ''
+  + phaseHeader(3)
+  + '<div class="card center card2">'
+    + '<h2>함께 정하기 🤝</h2>'
+    + '<p class="muted small">둘이 합의한 <b>하나의 답</b>을 골라 주세요.</p>'
+  + '</div>'
+  + caseCard()
+  + '<div id="opts"></div>'
+  + '<button class="btn-primary" id="lockBtn" disabled>이 답으로 확정 🔒</button>'
+  + '<p class="kbdhint">키보드: 1~5로 선택, Enter로 확정</p>';
+  app.innerHTML = html;
+
+  var selected = { n: null };
+  renderOptions(document.getElementById("opts"), {
+    selectable: true,
+    accentVar: "var(--brand)",
+    selectedIdx: null,
+    onSelect: function(n){
+      selected.n = n;
+      paint(n);
+      document.getElementById("lockBtn").disabled = false;
+    }
+  });
+  function paint(n){
+    var opts = document.querySelectorAll("#opts .opt");
+    for (var i=0;i<opts.length;i++){
+      var idx = parseInt(opts[i].getAttribute("data-idx"),10);
+      opts[i].setAttribute("aria-pressed", String(idx === n));
+    }
+  }
+  document.getElementById("lockBtn").addEventListener("click", function(){
+    if (selected.n == null) return;
+    state.joint = selected.n;
+    renderReveal();
+  });
+  app.onkeydown = function(e){
+    if (e.key >= "1" && e.key <= "5"){
+      var n = parseInt(e.key,10);
+      if (n <= it.options.length){ selected.n = n; paint(n); document.getElementById("lockBtn").disabled=false; }
+    } else if (e.key === "Enter" && selected.n != null){
+      document.getElementById("lockBtn").click();
+    }
+  };
+}
+
+/* ---------- PHASE 4: 공개 + 채점 + 설명 ---------- */
+function renderReveal(){
+  clearTimer();
+  app.onkeydown = null;
+  var it = state.item;
+  var p1 = state.picks[0], p2 = state.picks[1], joint = state.joint;
+  var correct = (joint === it.answer);
+  var agreed = (p1 === p2); // 비공개 단계에서 이미 같은 생각이었는지
+
+  /* 채점 규칙(match → cultivate):
+     - 정답 보너스: +3 (joint === answer)
+     - 동의 보너스: +2 (처음부터 둘의 비공개 선택이 같았으면 = 협력/관계 보상)
+     - 콤보 보너스: +3 (동의 AND 정답 → 최대 보상)
+     오답이어도 동의 보너스는 살아남아 협력 자체를 강화. */
+  var correctBonus = correct ? 3 : 0;
+  var agreeBonus = agreed ? 2 : 0;
+  var comboBonus = (agreed && correct) ? 3 : 0;
+  var gained = correctBonus + agreeBonus + comboBonus;
+  state.teamScore += gained;
+  state.rounds++;
+
+  var rd = { p1:p1, p2:p2, joint:joint };
+
+  var icon = correct ? "⭕" : "❌";
+  var headline = correct ? "정답이에요!" : "아쉽지만 오답!";
+  if (agreed && correct) headline = "완벽! 동의하고 정답까지 🎉";
+
+  var explain = buildExplanation(it);
+
+  var html = ''
+  + phaseHeader(4)
+  + '<div class="card center">'
+    + '<div class="feedback-icon" aria-hidden="true">' + icon + '</div>'
+    + '<h2>' + (correct ? "⭕ " : "❌ ") + headline + '</h2>'
+    + '<p class="muted small">' + (agreed ? "두 사람은 처음부터 같은 생각이었어요." : "두 사람의 처음 생각은 달랐어요.") + '</p>'
+  + '</div>'
+  + caseCard(true)
+  + '<div id="opts"></div>'
+  + '<div class="card">'
+    + '<div class="reveal-box">'
+      + '<h2>왜 정답일까?</h2>'
+      + '<p>' + explain + '</p>'
+    + '</div>'
+  + '</div>'
+  + '<div class="card card2">'
+    + '<h2>이번 점수</h2>'
+    + scoreRow("정답 보너스", correctBonus, correct ? "합의한 답이 정답" : "정답을 못 맞힘")
+    + scoreRow("동의 보너스", agreeBonus, agreed ? "처음부터 같은 답을 골랐어요" : "처음 생각이 달랐어요")
+    + scoreRow("동의+정답 콤보", comboBonus, (agreed&&correct) ? "함께 보고 함께 맞혔어요!" : "콤보 조건 미충족")
+    + '<div class="scoreline"><span class="bonus">이번 라운드 합계</span><span class="bonus pos total">+' + gained + '</span></div>'
+    + '<div class="scoreline"><span class="muted">우리 팀 누적</span><span class="bonus">' + state.teamScore + '점 · ' + state.rounds + '판</span></div>'
+  + '</div>'
+  + '<div class="card">'
+    + '<h2>🤔 왜 그렇게 봤어?</h2>'
+    + '<p class="muted small">잠깐 이야기 나눠 보세요 — 서로의 근거가 어디서 갈렸나요? 한 명이 마음을 바꾼 순간이 있었나요?</p>'
+  + '</div>'
+  + '<div class="row">'
+    + '<button class="btn-ghost" id="homeBtn">그만하기</button>'
+    + '<button class="btn-primary" id="nextBtn">다음 사건 →</button>'
+  + '</div>';
+  app.innerHTML = html;
+
+  renderOptions(document.getElementById("opts"), {
+    selectable: false,
+    accentVar: null,
+    selectedIdx: null,
+    revealData: rd
+  });
+
+  // 범례
+  var leg = document.createElement("div");
+  leg.className = "legend";
+  leg.innerHTML = '<span>1P/2P = 비공개 선택</span><span>합의 = 둘이 정한 답</span><span>정답 = 실제 정답</span>';
+  document.getElementById("opts").appendChild(leg);
+
+  document.getElementById("nextBtn").addEventListener("click", beginRound);
+  document.getElementById("homeBtn").addEventListener("click", renderHome);
+}
+
+// 정답 문장 + 나머지 문장으로 설명 구성
+function buildExplanation(it){
+  var ansSentence = it.options[it.answer - 1];
+  var w = escapeHtml(it.word);
+  if (it.type === "다"){
+    return ''
+      + '이 문제는 <b>' + w + '</b>의 <b>뜻이 다른 하나</b>를 찾는 문제예요. '
+      + '정답은 <b>' + it.answer + '번</b>: “' + escapeHtml(ansSentence) + '” '
+      + '— 다른 네 문장에서는 <b>' + w + '</b>가 비슷한 뜻으로 쓰였지만, 이 문장에서는 그 뜻이 미묘하게 달라요. '
+      + '같은 낱말도 문장에 따라 뜻이 바뀐다는 점을 떠올려 보세요.';
+  } else {
+    return ''
+      + '이 문제는 <b>' + w + '</b>의 <b>쓰임이 어색한 하나</b>를 찾는 문제예요. '
+      + '정답은 <b>' + it.answer + '번</b>: “' + escapeHtml(ansSentence) + '” '
+      + '— 이 문장에서는 <b>' + w + '</b>를 자연스럽지 않게 썼어요. '
+      + '나머지 네 문장에서는 <b>' + w + '</b>가 어울리는 자리에 쓰였답니다. 어디가 어색한지 다시 읽어 보세요.';
+  }
+}
+
+function scoreRow(label, val, note){
+  return ''
+    + '<div class="scoreline">'
+      + '<span>' + label + '<br><span class="muted small">' + note + '</span></span>'
+      + '<span class="bonus ' + (val>0?'pos':'') + '">' + (val>0?('+'+val):'0') + '</span>'
+    + '</div>';
+}
+
+/* ===================== 공통 조각 ===================== */
+function phaseHeader(active){
+  var labels = ["비공개 선택","토론","합의","공개"];
+  var pills = "";
+  for (var i=0;i<labels.length;i++){
+    pills += '<span class="pill' + (i===active-1?' active':'') + '">' + (i+1) + '. ' + labels[i] + '</span>';
+  }
+  return ''
+    + '<div class="topbar">'
+      + '<div class="phase-pills">' + pills + '</div>'
+      + '<div class="small muted">' + state.teamScore + '점</div>'
+    + '</div>';
+}
+
+// "사건" 카드: 문항 안내 (선택지는 별도 #opts 영역)
+function caseCard(showAnswerHint){
+  var it = state.item;
+  return ''
+  + '<div class="card">'
+    + '<div class="small muted">사건 #' + (state.rounds + 1) + ' · ' + typeLabel(it.type) + ' · ' + escapeHtml(it.difficulty_band) + '</div>'
+    + '<h2>낱말: <span style="color:var(--warn)">' + escapeHtml(it.word) + '</span></h2>'
+    + '<p>' + promptForType(it.type) + '</p>'
+  + '</div>';
+}
+
+/* ===================== 시작 ===================== */
+function boot(){
+  if (!ALL || ALL.length === 0){
+    app.innerHTML = '<div class="card"><h1>데이터를 불러오지 못했어요</h1>'
+      + '<p class="muted">../../data/items.js 파일이 같은 위치에 있어야 해요.</p></div>';
+    return;
+  }
+  renderHome();
+}
+boot();
+</script>
+</body>
+</html>

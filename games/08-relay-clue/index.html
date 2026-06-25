@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<!--
+  게임명: 릴레이 뜻풀이 (Relay Clue / 스무고개)
+  전경 동기 레버: 관계성(설명하고 맞히기) + 자율성 — 한 기기 번갈아 플레이(pass-and-play), 서버 없음.
+  사용 문항유형: 가·나·라 (context 문장이 있는 항목만 사용). 출제자는 목표 낱말+뜻을 보고, 추측자는 낱말을 맞힘.
+  match→cultivate 처리: 개인 점수보다 "함께 맞힌 개수"(팀 합계)를 크게 강조 — 서로 가르치고 맞히는 상호작용 자체가 보상.
+    정답·오답 모두 O/X 아이콘+글자로 표시(색만으로 구분하지 않음), 라운드마다 낱말+뜻을 공개해 정보적 자료로 만듦.
+    추측자 화면에서는 답하기 전까지 목표 낱말을 절대 노출하지 않음(출제자의 설명이 게임의 핵심).
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>릴레이 뜻풀이</title>
+<style>
+:root{
+  --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+  --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+  --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+  --r:16px; --pad:18px;
+  --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  /* 역할별 강조색: 출제자(A)=brand2(보라), 추측자(B)=brand(파랑) */
+  --aClue:#7c5cff; --bGuess:#5b8cff;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--font);
+  font-size:18px; line-height:1.55;
+  padding:max(12px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom));
+  -webkit-text-size-adjust:100%;
+}
+.wrap{max-width:520px; margin:0 auto;}
+h1{font-size:1.45rem; margin:.2em 0 .1em;}
+h2{font-size:1.2rem; margin:.3em 0;}
+p{margin:.4em 0;}
+.muted{color:var(--muted);}
+.center{text-align:center;}
+.card{
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
+  padding:var(--pad); margin:12px 0;
+}
+.card.a{border-color:var(--aClue);}
+.card.b{border-color:var(--bGuess);}
+.role-badge{
+  display:inline-block; font-weight:800; font-size:.95rem;
+  padding:5px 12px; border-radius:999px; margin-bottom:6px;
+}
+.role-badge.a{background:rgba(124,92,255,.18); color:#cdbcff; border:1px solid var(--aClue);}
+.role-badge.b{background:rgba(91,140,255,.18); color:#bcd2ff; border:1px solid var(--bGuess);}
+button{
+  font-family:inherit; font-size:1.05rem; cursor:pointer;
+  border-radius:12px; border:1px solid var(--line);
+  background:var(--surface2); color:var(--text);
+  padding:14px 16px; min-height:48px; width:100%;
+  transition:transform .04s ease, background .15s ease;
+}
+button:active{transform:scale(.985);}
+button:focus-visible{outline:3px solid var(--brand); outline-offset:2px;}
+button.primary{background:var(--brand); border-color:var(--brand); color:#fff; font-weight:800;}
+button.primary.a{background:var(--aClue); border-color:var(--aClue);}
+button.primary.b{background:var(--bGuess); border-color:var(--bGuess);}
+button.ghost{background:transparent;}
+button.danger{color:var(--no); border-color:var(--no); background:transparent;}
+.btn-row{display:flex; gap:10px;}
+.btn-row button{flex:1;}
+.small{font-size:.92rem; padding:10px 12px; min-height:44px;}
+.hide{display:none !important;}
+
+/* 점수판 */
+.scoreboard{
+  display:flex; gap:10px; align-items:stretch; margin:10px 0 4px;
+}
+.team-total{
+  flex:1.4; background:linear-gradient(135deg,rgba(62,207,142,.18),rgba(91,140,255,.14));
+  border:2px solid var(--ok); border-radius:var(--r); padding:12px; text-align:center;
+}
+.team-total .num{font-size:2.4rem; font-weight:900; line-height:1; color:var(--ok);}
+.team-total .lbl{font-size:.85rem; color:var(--muted); margin-top:4px;}
+.indiv{flex:1; display:flex; flex-direction:column; gap:8px;}
+.pill{
+  border:1px solid var(--line); border-radius:12px; padding:8px 10px;
+  display:flex; justify-content:space-between; align-items:center; font-size:.95rem;
+}
+.pill.a{border-color:var(--aClue);} .pill.b{border-color:var(--bGuess);}
+.pill .v{font-weight:800; font-size:1.15rem;}
+
+/* 목표 낱말(출제자용) */
+.target-word{
+  font-size:2.1rem; font-weight:900; text-align:center; letter-spacing:.5px;
+  color:#fff; margin:6px 0;
+}
+.meaning{
+  background:var(--surface2); border-radius:12px; padding:12px 14px; margin:8px 0;
+  font-size:1.12rem;
+}
+.meaning .lbl{display:block; font-size:.82rem; color:var(--muted); margin-bottom:2px;}
+.do-not{
+  background:rgba(255,107,107,.12); border:1px solid var(--no); border-radius:12px;
+  padding:10px 12px; margin:10px 0; font-size:.98rem;
+}
+.do-not strong{color:var(--no);}
+
+/* 추측자 후보 */
+.cand{display:grid; gap:10px; margin:10px 0;}
+.cand button{text-align:left; font-size:1.15rem; font-weight:700; padding:16px;}
+.cand button.sel{outline:3px solid var(--bGuess); outline-offset:1px;}
+.typebox{display:flex; gap:8px; margin:10px 0;}
+.typebox input{
+  flex:1; font-family:inherit; font-size:1.2rem; padding:14px; border-radius:12px;
+  border:1px solid var(--line); background:var(--surface2); color:var(--text); min-height:48px;
+}
+.typebox input:focus{outline:3px solid var(--bGuess); outline-offset:1px;}
+.tabs{display:flex; gap:8px; margin:6px 0;}
+.tabs button{font-size:.98rem; padding:10px; min-height:44px;}
+.tabs button[aria-pressed="true"]{background:var(--bGuess); border-color:var(--bGuess); color:#fff; font-weight:800;}
+
+/* 결과 */
+.result-icon{font-size:3.2rem; text-align:center; line-height:1; margin:4px 0;}
+.result-line{font-size:1.3rem; font-weight:800; text-align:center;}
+.result-line.ok{color:var(--ok);} .result-line.no{color:var(--no);}
+.reveal{
+  background:var(--surface2); border-radius:12px; padding:12px 14px; margin:10px 0;
+}
+.reveal .w{font-size:1.4rem; font-weight:900; color:#fff;}
+.reveal .ctx{margin-top:6px; color:var(--muted);}
+.reveal .ctx b{color:var(--text);}
+
+/* 핸드오프(전달) 화면 */
+.handoff{text-align:center; padding:18px 8px;}
+.handoff .big-arrow{font-size:2.4rem; margin:6px 0;}
+.handoff .next-role{font-size:1.5rem; font-weight:900; margin:6px 0;}
+
+.tag{display:inline-block; font-size:.8rem; color:var(--muted); background:var(--surface2);
+  border:1px solid var(--line); border-radius:999px; padding:3px 10px; margin:2px 2px;}
+label.setrow{display:flex; justify-content:space-between; align-items:center; gap:10px; margin:10px 0;}
+select{
+  font-family:inherit; font-size:1rem; padding:10px; border-radius:10px; min-height:44px;
+  background:var(--surface2); color:var(--text); border:1px solid var(--line);
+}
+.footer-note{font-size:.82rem; color:var(--muted); text-align:center; margin-top:14px;}
+.skip-row{margin-top:6px;}
+.warnote{color:var(--warn); font-size:.9rem;}
+.visually-hidden{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div aria-live="polite" class="visually-hidden" id="live"></div>
+
+  <!-- ===== 시작 화면 ===== -->
+  <section id="screenStart">
+    <h1>릴레이 뜻풀이 <span class="muted" style="font-size:1rem;">스무고개</span></h1>
+    <p class="muted">두 사람이 한 기기로 번갈아 해요. 한 명은 낱말을 <b>설명</b>하고, 한 명은 <b>맞혀요</b>. 역할은 라운드마다 바뀌어요.</p>
+    <div class="card">
+      <h2>준비</h2>
+      <label class="setrow">
+        <span>학년</span>
+        <select id="selGrade">
+          <option value="all">전체(3~6학년)</option>
+          <option value="3">3학년</option>
+          <option value="4">4학년</option>
+          <option value="5">5학년</option>
+          <option value="6">6학년</option>
+        </select>
+      </label>
+      <label class="setrow">
+        <span>맞히는 방법(B 화면)</span>
+        <select id="selMode">
+          <option value="both">고르기+직접 입력 모두</option>
+          <option value="pick">골라보기만</option>
+          <option value="type">직접 입력만</option>
+        </select>
+      </label>
+      <p class="muted" style="font-size:.92rem;">A=<b style="color:#cdbcff;">출제자</b>(설명) · B=<b style="color:#bcd2ff;">추측자</b>(맞히기). 첫 라운드는 A부터 시작해요.</p>
+    </div>
+    <button class="primary a" id="btnStart">시작하기</button>
+    <p class="footer-note">소리 내어(또는 옆에서 글로) 설명해도 좋아요. 목표는 둘이 함께 많이 맞히는 거예요.</p>
+  </section>
+
+  <!-- ===== 핸드오프(전달) 화면 ===== -->
+  <section class="hide" id="screenHandoff">
+    <div class="scoreboard" id="sbHand"></div>
+    <div class="card handoff" id="handoffCard">
+      <div class="big-arrow" id="handArrow">▼</div>
+      <p class="muted" id="handHint">기기를 다음 사람에게 건네주세요</p>
+      <div class="next-role" id="handRole"></div>
+      <p class="muted" id="handDetail"></p>
+      <button class="primary" id="btnHandoff">내 화면 보기</button>
+    </div>
+  </section>
+
+  <!-- ===== 출제자(A) 화면 ===== -->
+  <section class="hide" id="screenClue">
+    <div class="scoreboard" id="sbClue"></div>
+    <div class="card a">
+      <span class="role-badge a" id="clueBadge">출제자 · 설명할 차례</span>
+      <p class="muted">아래 낱말을 <b>너의 말로</b> 설명해 줘요. 상대가 낱말을 맞히게요.</p>
+      <div class="target-word" id="clueWord">—</div>
+      <div class="meaning"><span class="lbl">이 낱말의 뜻</span><span id="clueMeaning">—</span></div>
+      <div class="do-not"><strong>주의:</strong> 낱말 자체(<span id="clueWordEcho"></span>)나 그 글자는 말하지 않기! 비슷한 말·예·상황으로 설명해요.</div>
+      <button class="primary a" id="btnReady">준비됐어요 (상대에게 넘기기)</button>
+    </div>
+    <div class="skip-row"><button class="ghost small" id="btnSkipClue">이 낱말 건너뛰기</button></div>
+  </section>
+
+  <!-- ===== 추측자(B) 화면 ===== -->
+  <section class="hide" id="screenGuess">
+    <div class="scoreboard" id="sbGuess"></div>
+    <div class="card b">
+      <span class="role-badge b" id="guessBadge">추측자 · 맞힐 차례</span>
+      <p class="muted">상대의 설명을 듣고 <b>낱말</b>을 맞혀 보세요. (아직 정답은 보이지 않아요.)</p>
+
+      <div class="tabs" id="guessTabs">
+        <button aria-pressed="true" data-tab="pick" id="tabPick">골라보기</button>
+        <button aria-pressed="false" data-tab="type" id="tabType">직접 입력</button>
+      </div>
+
+      <div id="paneePick">
+        <div class="cand" id="candList"></div>
+      </div>
+      <div class="hide" id="paneeType">
+        <div class="typebox">
+          <input autocapitalize="off" autocomplete="off" enterkeyhint="done" id="typeInput" placeholder="낱말을 입력하세요" type="text"/>
+        </div>
+        <p class="muted" style="font-size:.9rem;">정확한 낱말을 입력해요(앞뒤 공백은 무시돼요).</p>
+      </div>
+
+      <button class="primary b" id="btnSubmitGuess" style="margin-top:8px;">이 낱말로 정할래요</button>
+    </div>
+  </section>
+
+  <!-- ===== 결과 공개 화면 ===== -->
+  <section class="hide" id="screenReveal">
+    <div class="scoreboard" id="sbReveal"></div>
+    <div class="card">
+      <div class="result-icon" id="resIcon">○</div>
+      <div class="result-line" id="resLine">정답!</div>
+      <div class="reveal" id="revealBox"></div>
+      <p class="muted center" id="teamCheer"></p>
+      <button class="primary" id="btnNext">다음 라운드 ▶</button>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="ghost small" id="btnFinish">그만하기 / 결과 보기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 종료 화면 ===== -->
+  <section class="hide" id="screenEnd">
+    <h1>오늘의 결과</h1>
+    <div class="card center">
+      <div class="team-total" style="margin:0 auto; max-width:240px;">
+        <div class="num" id="endTeam">0</div>
+        <div class="lbl">함께 맞힌 개수</div>
+      </div>
+      <p class="muted" id="endRounds" style="margin-top:12px;"></p>
+      <div class="scoreboard" id="sbEnd" style="margin-top:8px;"></div>
+      <p id="endCheer" style="margin-top:10px;"></p>
+    </div>
+    <button class="primary a" id="btnAgain">한 번 더 하기</button>
+    <button class="ghost small" id="btnHome" style="margin-top:10px;">처음으로</button>
+  </section>
+
+  <p class="footer-note">릴레이 뜻풀이 · 두 사람이 함께 어휘를 배우는 협동 게임</p>
+</div>
+
+<!-- 데이터 먼저 로드: window.VOCAB_ITEMS 전역 채움 (file:// CORS 없음) -->
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var ALL = (window.VOCAB_ITEMS || []).slice();
+
+  // context(예문)가 있는 항목만 사용: 유형 가·나·라
+  var POOL = ALL.filter(function(it){
+    return it && it.context && it.options && it.answer >= 1 && it.word;
+  });
+
+  // ---- 상태 ----
+  var S = {
+    grade: "all",
+    mode: "both",       // both | pick | type
+    pool: [],
+    used: {},           // id -> true (중복 회피)
+    current: null,      // 현재 문항
+    candidates: [],     // 추측자 후보 낱말 배열
+    selectedWord: null, // 골라보기 선택
+    guessTab: "pick",
+    roundClueGiver: "A",// 이번 라운드 출제자(A/B)
+    score: { A:0, B:0 },
+    team: 0,
+    rounds: 0
+  };
+
+  // ---- 유틸 ----
+  function shuffle(arr){
+    var a = arr.slice();
+    for(var i=a.length-1; i>0; i--){
+      var j = Math.floor(Math.random()*(i+1));
+      var t=a[i]; a[i]=a[j]; a[j]=t;
+    }
+    return a;
+  }
+  function normWord(s){ return (s==null?"":String(s)).trim(); }
+  function say(msg){ var l=$("live"); if(l){ l.textContent=""; setTimeout(function(){ l.textContent=msg; },30); } }
+
+  function buildPool(){
+    S.pool = POOL.filter(function(it){
+      return S.grade === "all" || it.grade === +S.grade;
+    });
+    S.used = {};
+  }
+
+  function nextItem(){
+    var avail = S.pool.filter(function(it){ return !S.used[it.id]; });
+    if(avail.length === 0){ // 다 썼으면 재사용
+      S.used = {};
+      avail = S.pool.slice();
+    }
+    if(avail.length === 0) return null;
+    var it = avail[Math.floor(Math.random()*avail.length)];
+    S.used[it.id] = true;
+    return it;
+  }
+
+  // 후보 낱말: 정답 낱말 + 다른 항목들에서 뽑은 distractor (3~4개)
+  function buildCandidates(item){
+    var others = S.pool.filter(function(it){
+      return it.id !== item.id && normWord(it.word) !== normWord(item.word);
+    });
+    // 같은 학년 우선으로 distractor 모으기
+    var sameGrade = shuffle(others.filter(function(it){ return it.grade === item.grade; }));
+    var rest = shuffle(others.filter(function(it){ return it.grade !== item.grade; }));
+    var picks = [];
+    var seen = {};
+    seen[normWord(item.word)] = true;
+    function take(list){
+      for(var i=0;i<list.length && picks.length<4;i++){
+        var w = normWord(list[i].word);
+        if(!seen[w]){ seen[w]=true; picks.push(list[i].word); }
+      }
+    }
+    take(sameGrade); take(rest);
+    var cands = shuffle(picks.concat([item.word]));
+    return cands;
+  }
+
+  // ---- 화면 전환 ----
+  var SCREENS = ["screenStart","screenHandoff","screenClue","screenGuess","screenReveal","screenEnd"];
+  function show(id){
+    SCREENS.forEach(function(s){ $(s).classList.toggle("hide", s !== id); });
+    window.scrollTo(0,0);
+  }
+
+  // ---- 점수판 렌더 ----
+  function scoreboardHTML(){
+    return ''+
+      '<div class="team-total">'+
+        '<div class="num">'+S.team+'</div>'+
+        '<div class="lbl">함께 맞힌 개수</div>'+
+      '</div>'+
+      '<div class="indiv">'+
+        '<div class="pill a"><span>A 점수</span><span class="v">'+S.score.A+'</span></div>'+
+        '<div class="pill b"><span>B 점수</span><span class="v">'+S.score.B+'</span></div>'+
+      '</div>';
+  }
+  function renderScoreboards(){
+    ["sbHand","sbClue","sbGuess","sbReveal"].forEach(function(id){
+      var el=$(id); if(el) el.innerHTML = scoreboardHTML();
+    });
+  }
+
+  // 현재 라운드의 역할 이름
+  function clueGiver(){ return S.roundClueGiver; }            // 설명하는 사람(A 또는 B)
+  function guesser(){ return S.roundClueGiver === "A" ? "B" : "A"; }
+
+  // ---- 라운드 시작: 핸드오프(→ 출제자) ----
+  function startRound(){
+    S.current = nextItem();
+    if(!S.current){ alert("사용할 수 있는 낱말이 없어요."); show("screenStart"); return; }
+    S.candidates = buildCandidates(S.current);
+    S.selectedWord = null;
+    // B 화면 기본 탭: mode에 따라
+    S.guessTab = (S.mode === "type") ? "type" : "pick";
+
+    renderScoreboards();
+    // 출제자에게 넘기는 핸드오프
+    var giver = clueGiver();
+    $("handArrow").textContent = "🔒";
+    $("handHint").textContent = "기기를 다음 사람에게 건네주세요";
+    $("handRole").textContent = giver + " (출제자) 차례";
+    $("handRole").style.color = "var(--aClue)";
+    $("handDetail").textContent = giver + "가 낱말을 보고 설명을 준비해요. " + guesser() + "는 화면을 보지 마세요.";
+    $("btnHandoff").className = "primary a";
+    $("btnHandoff").textContent = giver + " 화면 보기";
+    $("btnHandoff").dataset.go = "clue";
+    show("screenHandoff");
+    say(giver + " 출제자 차례입니다. 기기를 건네주세요.");
+  }
+
+  // ---- 출제자 화면 ----
+  function renderClue(){
+    var it = S.current;
+    var giver = clueGiver();
+    $("clueBadge").textContent = giver + " · 출제자 · 설명할 차례";
+    $("clueWord").textContent = it.word;
+    $("clueWordEcho").textContent = "“"+it.word+"”";
+    var meaning = it.options[it.answer-1] || "";
+    // 유형별 안내(유의어 라 유형은 '비슷한 말'이 정답지)
+    var label = (it.type === "라") ? "비슷한 뜻의 말" : "이 낱말의 뜻";
+    $("clueMeaning").textContent = meaning;
+    var lblEl = $("clueMeaning").parentNode.querySelector(".lbl");
+    if(lblEl) lblEl.textContent = label;
+    show("screenClue");
+    say("설명할 낱말은 " + it.word + " 입니다.");
+  }
+
+  // ---- 추측자 화면 ----
+  function renderGuess(){
+    var giver = clueGiver();
+    var g = guesser();
+    $("guessBadge").textContent = g + " · 추측자 · 맞힐 차례";
+    S.selectedWord = null;
+    // 탭 표시 여부(mode)
+    var showPick = (S.mode !== "type");
+    var showType = (S.mode !== "pick");
+    $("guessTabs").classList.toggle("hide", !(showPick && showType));
+    setGuessTab(S.guessTab);
+
+    // 후보 버튼
+    var list = $("candList");
+    list.innerHTML = "";
+    S.candidates.forEach(function(w){
+      var b=document.createElement("button");
+      b.type="button"; b.textContent=w; b.dataset.word=w;
+      b.addEventListener("click", function(){
+        S.selectedWord = w;
+        Array.prototype.forEach.call(list.children, function(c){ c.classList.remove("sel"); });
+        b.classList.add("sel");
+      });
+      list.appendChild(b);
+    });
+    $("typeInput").value = "";
+    show("screenGuess");
+    say(g + " 추측자 차례입니다. 낱말을 맞혀 보세요.");
+  }
+
+  function setGuessTab(tab){
+    S.guessTab = tab;
+    var pickOn = (tab === "pick");
+    $("tabPick").setAttribute("aria-pressed", pickOn ? "true":"false");
+    $("tabType").setAttribute("aria-pressed", pickOn ? "false":"true");
+    $("paneePick").classList.toggle("hide", !pickOn);
+    $("paneeType").classList.toggle("hide", pickOn);
+    if(!pickOn){ setTimeout(function(){ $("typeInput").focus(); }, 50); }
+  }
+
+  // ---- 정답 판정 ----
+  function submitGuess(){
+    var it = S.current;
+    var answer = normWord(it.word);
+    var picked;
+    if(S.guessTab === "type"){
+      picked = normWord($("typeInput").value);
+      if(picked === ""){ say("낱말을 입력해 주세요."); $("typeInput").focus(); return; }
+    } else {
+      if(S.selectedWord == null){ say("후보 중 하나를 골라 주세요."); return; }
+      picked = normWord(S.selectedWord);
+    }
+    var correct = (picked === answer);
+    if(correct){
+      S.team += 1;
+      S.score[guesser()] += 1; // 맞힌 추측자에게 개인 점수
+    }
+    S.rounds += 1;
+    renderReveal(correct, picked);
+  }
+
+  // ---- 결과 공개 ----
+  function renderReveal(correct, picked){
+    renderScoreboards();
+    $("sbReveal").innerHTML = scoreboardHTML();
+    $("resIcon").textContent = correct ? "○" : "✗";
+    $("resIcon").style.color = correct ? "var(--ok)" : "var(--no)";
+    $("resLine").textContent = correct ? "정답!  맞혔어요" : "아쉬워요  다음에 또";
+    $("resLine").className = "result-line " + (correct ? "ok" : "no");
+
+    var it = S.current;
+    var meaning = it.options[it.answer-1] || "";
+    var label = (it.type === "라") ? "비슷한 말" : "뜻";
+    var ctx = it.context || "";
+    // 예문에서 낱말 강조
+    var ctxHtml = escapeHTML(ctx);
+    var w = escapeHTML(it.word);
+    if(ctx.indexOf(it.word) >= 0){
+      ctxHtml = escapeHTML(ctx).split(w).join("<b>"+w+"</b>");
+    }
+    var pickedLine = "";
+    if(!correct){
+      pickedLine = '<div class="ctx">고른 낱말: <b>'+escapeHTML(picked)+'</b></div>';
+    }
+    $("revealBox").innerHTML =
+      '<div class="w">'+w+'</div>'+
+      '<div class="ctx"><b>'+escapeHTML(label)+':</b> '+escapeHTML(meaning)+'</div>'+
+      '<div class="ctx">예문: '+ctxHtml+'</div>'+
+      pickedLine;
+
+    var cheer = $("teamCheer");
+    if(correct){
+      cheer.textContent = "둘이 함께 " + S.team + "개째 맞혔어요. 잘했어요!";
+    } else {
+      cheer.textContent = "낱말과 뜻을 같이 보고 다음 라운드로 가요. 함께 맞힌 개수: " + S.team;
+    }
+    show("screenReveal");
+    say(correct ? ("정답입니다. 낱말은 "+it.word+". 함께 맞힌 개수 "+S.team) : ("아쉽게 틀렸어요. 정답은 "+it.word));
+  }
+
+  function escapeHTML(s){
+    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
+  // ---- 다음 라운드: 역할 교대 ----
+  function nextRound(){
+    S.roundClueGiver = (S.roundClueGiver === "A") ? "B" : "A"; // 역할 스왑
+    startRound();
+  }
+
+  // ---- 종료 ----
+  function finish(){
+    $("endTeam").textContent = S.team;
+    $("endRounds").textContent = "총 " + S.rounds + "라운드를 함께했어요.";
+    $("sbEnd").innerHTML =
+      '<div class="indiv" style="flex:1;">'+
+        '<div class="pill a"><span>A 점수</span><span class="v">'+S.score.A+'</span></div>'+
+      '</div>'+
+      '<div class="indiv" style="flex:1;">'+
+        '<div class="pill b"><span>B 점수</span><span class="v">'+S.score.B+'</span></div>'+
+      '</div>';
+    var msg;
+    if(S.rounds === 0){ msg = "다음엔 꼭 함께 맞혀 봐요!"; }
+    else if(S.team === S.rounds){ msg = "모두 맞혔어요! 환상의 짝꿍이에요 🎉"; }
+    else if(S.team >= Math.ceil(S.rounds/2)){ msg = "절반 넘게 함께 맞혔어요. 서로 잘 가르쳐 줬어요!"; }
+    else { msg = "함께 낱말을 많이 배웠어요. 다음엔 더 잘할 거예요!"; }
+    $("endCheer").textContent = msg;
+    show("screenEnd");
+    say("게임을 마쳤어요. 함께 맞힌 개수 " + S.team);
+  }
+
+  // ---- 이벤트 바인딩 ----
+  function bind(){
+    $("btnStart").addEventListener("click", function(){
+      if(POOL.length === 0){ alert("낱말 데이터를 불러오지 못했어요. items.js를 확인해 주세요."); return; }
+      S.grade = $("selGrade").value;
+      S.mode = $("selMode").value;
+      S.score = { A:0, B:0 }; S.team = 0; S.rounds = 0;
+      S.roundClueGiver = "A";
+      buildPool();
+      if(S.pool.length === 0){ alert("선택한 학년에 사용할 수 있는 낱말이 없어요."); return; }
+      startRound();
+    });
+
+    $("btnHandoff").addEventListener("click", function(){
+      var go = this.dataset.go;
+      if(go === "clue"){ renderClue(); }
+      else { renderGuess(); }
+    });
+
+    $("btnReady").addEventListener("click", function(){
+      // 출제자 준비 완료 → 추측자에게 핸드오프
+      var g = guesser();
+      $("handArrow").textContent = "🤝";
+      $("handHint").textContent = "이제 맞힐 차례예요. 기기를 건네주세요";
+      $("handRole").textContent = "이제 " + g + "가 맞힐 차례";
+      $("handRole").style.color = "var(--bGuess)";
+      $("handDetail").textContent = g + "는 설명을 잘 듣고 낱말을 골라 보세요.";
+      $("btnHandoff").className = "primary b";
+      $("btnHandoff").textContent = g + " 화면 보기";
+      $("btnHandoff").dataset.go = "guess";
+      renderScoreboards();
+      show("screenHandoff");
+      say("이제 " + g + "가 맞힐 차례입니다. 기기를 건네주세요.");
+    });
+
+    $("btnSkipClue").addEventListener("click", function(){
+      // 다른 낱말로 교체(같은 라운드, 역할 유지)
+      S.current = nextItem();
+      S.candidates = buildCandidates(S.current);
+      renderClue();
+      say("다른 낱말로 바꿨어요.");
+    });
+
+    $("tabPick").addEventListener("click", function(){ setGuessTab("pick"); });
+    $("tabType").addEventListener("click", function(){ setGuessTab("type"); });
+    $("typeInput").addEventListener("keydown", function(e){
+      if(e.key === "Enter"){ e.preventDefault(); submitGuess(); }
+    });
+    $("btnSubmitGuess").addEventListener("click", submitGuess);
+
+    $("btnNext").addEventListener("click", nextRound);
+    $("btnFinish").addEventListener("click", finish);
+    $("btnAgain").addEventListener("click", function(){
+      S.score = { A:0, B:0 }; S.team = 0; S.rounds = 0;
+      S.roundClueGiver = "A";
+      buildPool();
+      startRound();
+    });
+    $("btnHome").addEventListener("click", function(){ show("screenStart"); });
+  }
+
+  // ---- 초기화 ----
+  if(POOL.length === 0){
+    $("btnStart").disabled = true;
+    $("btnStart").textContent = "데이터 없음 (items.js 확인)";
+  }
+  bind();
+  show("screenStart");
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<!--
+  게임명: 단어 수집 도감 (Word Collector's Dex)
+  전경 동기 레버: 자율성·흥미 (Free Spirit) — 시간 압박/경쟁/강제 순서 전혀 없음.
+  사용 문항유형: 가·나·라(맥락문장+뜻/유의어) + 다·마(5개 문장 중 다른/어색한 것). 학습자가 자유 선택.
+  match→cultivate 처리: 자율성 자체가 cultivate 핵심. 외적 점수/리더보드 없음 — 보상은 "내 도감"이 채워지는 것.
+    학년/유형/난이도를 학습자가 직접 고르고 언제든 바꿈, 탐험 목록에서 다음 단어를 스스로 선택(강제 선형 없음).
+    정답 공개 시 뜻/해설을 함께 보여 카드를 정보적 자료로 만듦(과잉정당화 회피). 완성 목표는 스스로 설정.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>단어 수집 도감</title>
+<style>
+:root{
+  --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+  --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+  --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+  --r:16px; --pad:18px; --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--font);
+  font-size:17px; line-height:1.55; -webkit-text-size-adjust:100%;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.wrap{max-width:760px; margin:0 auto; padding:16px 14px 90px;}
+h1{font-size:22px; margin:6px 0 2px; letter-spacing:-.3px;}
+.sub{color:var(--muted); font-size:14px; margin:0 0 14px;}
+.card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:var(--pad);}
+.muted{color:var(--muted);}
+
+/* 진행 바 */
+.progress-head{display:flex; align-items:baseline; justify-content:space-between; gap:8px; flex-wrap:wrap;}
+.progress-head b{font-size:18px;}
+.bar{height:12px; background:var(--surface2); border-radius:99px; overflow:hidden; margin-top:8px; border:1px solid var(--line);}
+.bar > i{display:block; height:100%; background:linear-gradient(90deg,var(--brand),var(--brand2)); width:0%; transition:width .4s ease;}
+
+/* 탭 */
+.tabs{display:flex; gap:8px; margin:16px 0 12px;}
+.tab{flex:1; min-height:46px; border:1px solid var(--line); background:var(--surface);
+  color:var(--text); border-radius:12px; font-size:16px; font-weight:600; cursor:pointer;}
+.tab[aria-selected="true"]{background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent;}
+.tab:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+
+/* 필터 칩 */
+.filter-block{margin-bottom:12px;}
+.filter-label{font-size:13px; color:var(--muted); margin:0 0 6px;}
+.chips{display:flex; flex-wrap:wrap; gap:8px;}
+.chip{min-height:44px; padding:0 14px; border-radius:99px; border:1px solid var(--line);
+  background:var(--surface2); color:var(--text); font-size:15px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+.chip[aria-pressed="true"]{background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent; font-weight:700;}
+.chip:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.chip small{color:var(--muted); font-size:12px;}
+.chip[aria-pressed="true"] small{color:#dfe7ff;}
+
+.count-line{font-size:14px; color:var(--muted); margin:10px 2px 4px;}
+
+/* 탐험 목록 */
+.explore-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+@media (max-width:430px){ .explore-grid{grid-template-columns:1fr;} }
+.ex-item{position:relative; text-align:left; min-height:64px; padding:12px 14px; border-radius:14px;
+  border:1px solid var(--line); background:var(--surface); color:var(--text); cursor:pointer;
+  display:flex; align-items:center; gap:12px;}
+.ex-item:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.ex-item.done{border-color:var(--ok);}
+.emblem{flex:0 0 auto; width:44px; height:44px; border-radius:12px; display:grid; place-items:center;
+  font-size:20px; font-weight:800; color:#0c1018; text-shadow:0 1px 0 rgba(255,255,255,.25);}
+.ex-meta{min-width:0;}
+.ex-word{font-size:18px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.ex-tag{font-size:12px; color:var(--muted);}
+.ex-item .done-badge{position:absolute; top:8px; right:10px; font-size:13px; color:var(--ok); font-weight:700;}
+
+/* 도감 갤러리 */
+.dex-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px;}
+.flip{perspective:900px; cursor:pointer; border:0; background:none; padding:0; text-align:left;}
+.flip:focus-visible{outline:3px solid var(--warn); outline-offset:3px; border-radius:16px;}
+.flip-inner{position:relative; width:100%; min-height:140px; transition:transform .5s; transform-style:preserve-3d;}
+.flip[aria-pressed="true"] .flip-inner{transform:rotateY(180deg);}
+.face{position:absolute; inset:0; backface-visibility:hidden; -webkit-backface-visibility:hidden;
+  border-radius:16px; border:1px solid var(--line); padding:14px; overflow:hidden; display:flex; flex-direction:column;}
+.face-front{justify-content:space-between;}
+.face-front .big-letter{font-size:40px; font-weight:900; color:#0c1018; line-height:1; text-shadow:0 1px 0 rgba(255,255,255,.3);}
+.face-front .fw-word{font-size:20px; font-weight:800; color:#0c1018; margin-top:auto;}
+.face-front .fw-tag{font-size:12px; color:#1a2233; opacity:.8;}
+.face-back{transform:rotateY(180deg); background:var(--surface2); color:var(--text);}
+.face-back .bw-word{font-size:17px; font-weight:800; margin-bottom:4px;}
+.face-back .bw-mean{font-size:14px; color:var(--text);}
+.face-back .bw-tag{font-size:12px; color:var(--muted); margin-top:auto;}
+.flip-hint{font-size:11px; color:rgba(12,16,24,.6); margin-top:4px;}
+
+/* 빈 상태 */
+.empty{text-align:center; color:var(--muted); padding:40px 16px;}
+.empty .big{font-size:40px;}
+
+/* 모달(문항 풀기) */
+.modal-bg{position:fixed; inset:0; background:rgba(8,11,18,.72); display:none; align-items:flex-end; justify-content:center; z-index:50; padding:0;}
+.modal-bg.open{display:flex;}
+@media (min-width:560px){ .modal-bg{align-items:center; padding:18px;} }
+.modal{background:var(--surface); width:100%; max-width:560px; border-radius:20px 20px 0 0;
+  border:1px solid var(--line); padding:18px 16px calc(18px + env(safe-area-inset-bottom)); max-height:92vh; overflow:auto;}
+@media (min-width:560px){ .modal{border-radius:20px;} }
+.modal h2{font-size:16px; margin:0 0 4px; color:var(--muted); font-weight:600;}
+.q-emblem{display:inline-flex; align-items:center; gap:8px; margin-bottom:8px;}
+.q-emblem .e{width:34px; height:34px; border-radius:10px; display:grid; place-items:center; font-weight:800; color:#0c1018;}
+.q-word{font-size:24px; font-weight:800; letter-spacing:-.3px;}
+.q-context{background:var(--surface2); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:10px 0 4px; font-size:17px;}
+.q-context mark{background:transparent; color:var(--warn); font-weight:800; text-decoration:underline; text-underline-offset:3px;}
+.q-stem{font-size:14px; color:var(--muted); margin:10px 0 8px;}
+.opts{display:flex; flex-direction:column; gap:8px; margin:6px 0 4px; padding:0; list-style:none;}
+.opt{display:flex; align-items:flex-start; gap:10px; width:100%; text-align:left; min-height:48px;
+  padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--surface2); color:var(--text); font-size:16px; cursor:pointer;}
+.opt:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.opt .num{flex:0 0 auto; width:26px; height:26px; border-radius:8px; background:var(--surface); display:grid; place-items:center; font-size:14px; font-weight:700; color:var(--muted);}
+.opt.correct{border-color:var(--ok); background:rgba(62,207,142,.14);}
+.opt.wrong{border-color:var(--no); background:rgba(255,107,107,.14);}
+.opt:disabled{cursor:default;}
+.feedback{margin-top:12px; padding:12px 14px; border-radius:12px; font-size:15px; display:none;}
+.feedback.show{display:block;}
+.feedback.good{background:rgba(62,207,142,.14); border:1px solid var(--ok);}
+.feedback.bad{background:rgba(255,204,102,.12); border:1px solid var(--warn);}
+.feedback .fb-icon{font-weight:900; font-size:18px; margin-right:6px;}
+.feedback .fb-mean{margin-top:6px; color:var(--text);}
+.modal-actions{display:flex; gap:8px; margin-top:14px;}
+.btn{min-height:50px; flex:1; border-radius:14px; border:1px solid var(--line); background:var(--surface2);
+  color:var(--text); font-size:16px; font-weight:700; cursor:pointer;}
+.btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent;}
+.btn:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.close-x{position:absolute;}
+
+/* 도감 헤더 액션 */
+.dex-controls{display:flex; gap:8px; align-items:center; margin:10px 0 6px; flex-wrap:wrap;}
+.mini-btn{min-height:40px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:var(--surface2); color:var(--text); font-size:14px; cursor:pointer;}
+.mini-btn:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+
+.sr-only{position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;}
+.toast{position:fixed; left:50%; bottom:84px; transform:translateX(-50%) translateY(20px); opacity:0;
+  background:var(--surface2); border:1px solid var(--ok); color:var(--text); padding:12px 18px; border-radius:99px;
+  font-size:15px; font-weight:700; pointer-events:none; transition:all .35s; z-index:60; max-width:90vw; text-align:center;}
+.toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>단어 수집 도감</h1>
+  <p class="sub">마음대로 골라서 풀고, 맞힌 단어를 나만의 도감에 모아요. 정해진 순서도 시간 제한도 없어요.</p>
+
+  <div class="card" aria-live="polite">
+    <div class="progress-head">
+      <span class="muted" id="progressLabel">전체 수집</span>
+      <b><span id="collectedCount">0</span> / <span id="totalCount">0</span> 수집</b>
+    </div>
+    <div class="bar"><i id="progressBar"></i></div>
+    <p class="muted" id="goalLine" style="margin:8px 0 0; font-size:13px;"></p>
+  </div>
+
+  <div class="tabs" role="tablist" aria-label="화면 전환">
+    <button class="tab" id="tab-explore" role="tab" aria-selected="true" aria-controls="view-explore">탐험</button>
+    <button class="tab" id="tab-dex" role="tab" aria-selected="false" aria-controls="view-dex">내 도감</button>
+  </div>
+
+  <!-- 탐험 화면 -->
+  <section id="view-explore" role="tabpanel" aria-labelledby="tab-explore">
+    <div class="filter-block">
+      <p class="filter-label">학년 — 직접 고르세요</p>
+      <div class="chips" id="gradeChips"></div>
+    </div>
+    <div class="filter-block">
+      <p class="filter-label">단어 종류</p>
+      <div class="chips" id="typeChips"></div>
+    </div>
+    <div class="filter-block">
+      <p class="filter-label">난이도</p>
+      <div class="chips" id="diffChips"></div>
+    </div>
+
+    <p class="count-line" id="exploreCount"></p>
+    <div class="explore-grid" id="exploreList"></div>
+  </section>
+
+  <!-- 도감 화면 -->
+  <section id="view-dex" role="tabpanel" aria-labelledby="tab-dex" hidden>
+    <div class="dex-controls">
+      <span class="muted" id="dexFilterNote" style="font-size:13px;"></span>
+      <button class="mini-btn" id="dexShowAll" aria-pressed="true">전체 도감</button>
+      <button class="mini-btn" id="dexShowFiltered" aria-pressed="false">지금 고른 범위만</button>
+    </div>
+    <div id="dexBody"></div>
+  </section>
+</div>
+
+<!-- 문항 모달 -->
+<div class="modal-bg" id="modalBg" role="dialog" aria-modal="true" aria-labelledby="qWordLabel">
+  <div class="modal" id="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h2 id="qTypeName">단어 풀기</h2>
+      <button class="mini-btn" id="closeModal" aria-label="닫기">닫기 ✕</button>
+    </div>
+    <div class="q-emblem"><span class="e" id="qEmblem"></span><span class="q-word" id="qWordLabel"></span></div>
+    <div class="q-context" id="qContext"></div>
+    <p class="q-stem" id="qStem"></p>
+    <ul class="opts" id="qOpts"></ul>
+    <div class="feedback" id="qFeedback" aria-live="assertive"></div>
+    <div class="modal-actions" id="qActions"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+  var ALL = (window.VOCAB_ITEMS || []).slice();
+  if(!ALL.length){
+    document.querySelector(".wrap").innerHTML =
+      '<div class="card"><b>문항 데이터를 불러오지 못했어요.</b><p class="muted">data/items.js 파일이 있는지 확인해 주세요.</p></div>';
+    return;
+  }
+
+  var STORE_KEY = "wordcollector.dex.v1";
+
+  // ---- 수집 상태 (localStorage) ----
+  function loadDex(){
+    try{ return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; }
+    catch(e){ return {}; }
+  }
+  function saveDex(){
+    try{ localStorage.setItem(STORE_KEY, JSON.stringify(dex)); }catch(e){}
+  }
+  var dex = loadDex(); // { id: {ts, firstTry} }
+
+  // ---- 필터 상태 ----
+  var TYPE_LABELS = { "가":"뜻풀이", "나":"맥락 뜻", "라":"비슷한 말", "다":"다른 뜻 찾기", "마":"어색한 쓰임" };
+  var TYPE_ORDER = ["가","나","라","다","마"];
+
+  var filter = { grade:"all", type:"all", diff:"all" };
+
+  // 난이도 구간: 연속값(낮을수록 쉬움). 3구간 분위로 나눔(쉬움/보통/어려움)
+  function diffBandOf(it, lowCut, highCut){
+    if(it.difficulty <= lowCut) return "easy";
+    if(it.difficulty >= highCut) return "hard";
+    return "mid";
+  }
+
+  // ---- 색 엠블럼 (코드 생성, 외부이미지 없음) ----
+  function hashStr(s){
+    var h = 2166136261;
+    for(var i=0;i<s.length;i++){ h ^= s.charCodeAt(i); h = Math.imul(h,16777619); }
+    return (h>>>0);
+  }
+  function emblemFor(it){
+    var h = hashStr(it.id + it.word);
+    var hue = h % 360;
+    var hue2 = (hue + 40 + (h%60)) % 360;
+    return {
+      grad: "linear-gradient(135deg, hsl("+hue+",78%,68%), hsl("+hue2+",80%,58%))",
+      letter: (it.word || "?").charAt(0)
+    };
+  }
+
+  // ---- 현재 필터에 맞는 문항 집합 ----
+  function currentPool(){
+    var pool = ALL.filter(function(it){
+      if(filter.grade !== "all" && it.grade !== +filter.grade) return false;
+      if(filter.type !== "all" && it.type !== filter.type) return false;
+      return true;
+    });
+    if(filter.diff !== "all"){
+      // 난이도 컷은 현재 (학년/유형) 풀 기준 분위로 동적 계산 → 항상 의미있는 3구간
+      var vals = pool.map(function(x){return x.difficulty;}).sort(function(a,b){return a-b;});
+      if(vals.length >= 3){
+        var lowCut = vals[Math.floor(vals.length/3)];
+        var highCut = vals[Math.floor(vals.length*2/3)];
+        pool = pool.filter(function(it){ return diffBandOf(it, lowCut, highCut) === filter.diff; });
+      }
+    }
+    return pool;
+  }
+
+  // ---- DOM refs ----
+  var $ = function(id){ return document.getElementById(id); };
+  var gradeChips=$("gradeChips"), typeChips=$("typeChips"), diffChips=$("diffChips");
+  var exploreList=$("exploreList"), exploreCount=$("exploreCount");
+  var collectedCount=$("collectedCount"), totalCount=$("totalCount");
+  var progressBar=$("progressBar"), progressLabel=$("progressLabel"), goalLine=$("goalLine");
+
+  // ---- 칩 빌드 ----
+  function makeChip(parent, label, value, group, sub){
+    var b = document.createElement("button");
+    b.className = "chip";
+    b.type = "button";
+    b.setAttribute("data-group", group);
+    b.setAttribute("data-value", value);
+    b.setAttribute("aria-pressed", String(filter[group] === value));
+    b.innerHTML = label + (sub ? ' <small>'+sub+'</small>' : '');
+    b.addEventListener("click", function(){
+      filter[group] = value;
+      // 같은 그룹의 다른 칩 해제
+      var sibs = parent.querySelectorAll(".chip");
+      for(var i=0;i<sibs.length;i++){ sibs[i].setAttribute("aria-pressed", String(sibs[i].getAttribute("data-value")===value)); }
+      renderExplore();
+      renderProgress();
+      if(currentView==="dex") renderDex();
+    });
+    parent.appendChild(b);
+    return b;
+  }
+
+  function buildFilters(){
+    makeChip(gradeChips, "전체", "all", "grade");
+    [3,4,5,6].forEach(function(g){ makeChip(gradeChips, g+"학년", String(g), "grade"); });
+
+    makeChip(typeChips, "전체", "all", "type");
+    TYPE_ORDER.forEach(function(t){
+      makeChip(typeChips, TYPE_LABELS[t], t, "type");
+    });
+
+    makeChip(diffChips, "전체", "all", "diff");
+    makeChip(diffChips, "쉬움", "easy", "diff");
+    makeChip(diffChips, "보통", "mid", "diff");
+    makeChip(diffChips, "어려움", "hard", "diff");
+  }
+
+  // ---- 탐험 목록 렌더 ----
+  function renderExplore(){
+    var pool = currentPool();
+    var got = pool.filter(function(it){ return dex[it.id]; }).length;
+    exploreCount.textContent = "탐험할 단어 " + pool.length + "개 · 이 중 " + got + "개 수집함 — 원하는 단어를 골라 보세요";
+    exploreList.innerHTML = "";
+    if(!pool.length){
+      exploreList.innerHTML = '<p class="empty muted">고른 조건에 맞는 단어가 없어요. 위에서 조건을 바꿔 보세요.</p>';
+      return;
+    }
+    var frag = document.createDocumentFragment();
+    pool.forEach(function(it){
+      var em = emblemFor(it);
+      var done = !!dex[it.id];
+      var btn = document.createElement("button");
+      btn.className = "ex-item" + (done?" done":"");
+      btn.type = "button";
+      btn.setAttribute("aria-label", it.word + (done?" (이미 수집함)":"") + " 풀기");
+      btn.innerHTML =
+        '<span class="emblem" style="background:'+em.grad+'">'+escapeHtml(em.letter)+'</span>'+
+        '<span class="ex-meta"><span class="ex-word">'+escapeHtml(it.word)+'</span>'+
+        '<span class="ex-tag">'+it.grade+'학년 · '+TYPE_LABELS[it.type]+'</span></span>'+
+        (done?'<span class="done-badge">✓ 수집</span>':'');
+      btn.addEventListener("click", function(){ openQuestion(it); });
+      frag.appendChild(btn);
+    });
+    exploreList.appendChild(frag);
+  }
+
+  // ---- 진행 바 ----
+  function renderProgress(){
+    var pool = currentPool();
+    var got = pool.filter(function(it){ return dex[it.id]; }).length;
+    var totalAll = ALL.length;
+    var gotAll = ALL.filter(function(it){ return dex[it.id]; }).length;
+
+    // 진행바는 "지금 고른 범위" 기준(자기설정 목표 느낌)
+    var scopeName = describeScope();
+    progressLabel.textContent = scopeName + " 도감";
+    collectedCount.textContent = got;
+    totalCount.textContent = pool.length;
+    var pct = pool.length ? Math.round(got/pool.length*100) : 0;
+    progressBar.style.width = pct + "%";
+
+    if(pool.length && got === pool.length){
+      goalLine.textContent = "🎉 " + scopeName + " 도감 완성! 새 범위를 골라 더 모아 보세요. (전체 " + gotAll + "/" + totalAll + ")";
+    }else{
+      goalLine.textContent = "전체 도감 " + gotAll + " / " + totalAll + " · 목표는 스스로 정해요";
+    }
+  }
+
+  function describeScope(){
+    var g = filter.grade==="all" ? "전체 학년" : (filter.grade+"학년");
+    var t = filter.type==="all" ? "" : (" " + TYPE_LABELS[filter.type]);
+    var d = filter.diff==="all" ? "" : (filter.diff==="easy"?" 쉬움":filter.diff==="mid"?" 보통":" 어려움");
+    return g + t + d;
+  }
+
+  // ---- 도감 갤러리 ----
+  var dexShowFilteredMode = false;
+  function renderDex(){
+    var body = $("dexBody");
+    var items;
+    if(dexShowFilteredMode){
+      items = currentPool().filter(function(it){ return dex[it.id]; });
+      $("dexFilterNote").textContent = "지금 고른 범위에서 수집한 카드";
+    }else{
+      items = ALL.filter(function(it){ return dex[it.id]; });
+      $("dexFilterNote").textContent = "지금까지 모은 모든 카드";
+    }
+    // 최근 수집 순
+    items.sort(function(a,b){ return (dex[b.id].ts||0) - (dex[a.id].ts||0); });
+
+    if(!items.length){
+      body.innerHTML = '<div class="empty"><div class="big">📖</div><p>아직 모은 카드가 없어요.<br>탐험 화면에서 단어를 골라 풀면 카드가 여기에 모여요.</p></div>';
+      return;
+    }
+    var html = '<div class="dex-grid">';
+    items.forEach(function(it){
+      var em = emblemFor(it);
+      var mean = meaningText(it);
+      html +=
+        '<button class="flip" type="button" aria-pressed="false" aria-label="'+escapeAttr(it.word)+' 카드, 눌러서 뜻 보기">'+
+          '<div class="flip-inner">'+
+            '<div class="face face-front" style="background:'+em.grad+'">'+
+              '<span class="big-letter">'+escapeHtml(em.letter)+'</span>'+
+              '<span><span class="fw-tag">'+it.grade+'학년 · '+TYPE_LABELS[it.type]+'</span>'+
+              '<div class="fw-word">'+escapeHtml(it.word)+'</div>'+
+              '<div class="flip-hint">눌러서 뒤집기 ↻</div></span>'+
+            '</div>'+
+            '<div class="face face-back">'+
+              '<div class="bw-word">'+escapeHtml(it.word)+'</div>'+
+              '<div class="bw-mean">'+escapeHtml(mean)+'</div>'+
+              '<div class="bw-tag">'+(dex[it.id].firstTry?"한 번에 맞힘 ✦":"수집 완료")+'</div>'+
+            '</div>'+
+          '</div>'+
+        '</button>';
+    });
+    html += '</div>';
+    body.innerHTML = html;
+
+    // flip 토글
+    var flips = body.querySelectorAll(".flip");
+    for(var i=0;i<flips.length;i++){
+      flips[i].addEventListener("click", function(){
+        var on = this.getAttribute("aria-pressed")==="true";
+        this.setAttribute("aria-pressed", String(!on));
+      });
+    }
+  }
+
+  // 카드 뒷면 "뜻" 텍스트
+  function meaningText(it){
+    if(it.type==="가" || it.type==="나" || it.type==="라"){
+      var ans = it.options[it.answer-1];
+      if(it.type==="라") return "비슷한 말: " + ans;
+      return "뜻: " + ans;
+    }
+    // 다·마: 정답은 "다른/어색한" 문장 → 그 문장을 보여줌
+    var sent = it.options[it.answer-1];
+    if(it.type==="다") return "여기서는 뜻이 다르게 쓰임: " + sent;
+    return "쓰임이 어색한 문장: " + sent;
+  }
+
+  // ---- 문항 모달 ----
+  var lastFocus = null;
+  function openQuestion(it){
+    lastFocus = document.activeElement;
+    var em = emblemFor(it);
+    $("qTypeName").textContent = it.type_name + " — " + TYPE_LABELS[it.type];
+    var qe = $("qEmblem"); qe.style.background = em.grad; qe.textContent = em.letter;
+    $("qWordLabel").textContent = it.word;
+    $("qStem").textContent = it.stem;
+
+    var ctx = $("qContext");
+    if(it.context){
+      ctx.style.display = "";
+      ctx.innerHTML = highlightWord(it.context, it.word);
+    }else{
+      ctx.style.display = "none";
+      ctx.innerHTML = "";
+    }
+
+    var opts = $("qOpts");
+    opts.innerHTML = "";
+    it.options.forEach(function(optText, idx){
+      var li = document.createElement("li");
+      var b = document.createElement("button");
+      b.className = "opt";
+      b.type = "button";
+      // 다·마 보기는 문장이라 word 강조
+      var inner = (it.type==="다"||it.type==="마") ? highlightWord(optText, it.word) : escapeHtml(optText);
+      b.innerHTML = '<span class="num">'+(idx+1)+'</span><span>'+inner+'</span>';
+      b.addEventListener("click", function(){ answer(it, idx+1, opts); });
+      li.appendChild(b);
+      opts.appendChild(li);
+    });
+
+    var fb = $("qFeedback"); fb.className="feedback"; fb.innerHTML="";
+    $("qActions").innerHTML = "";
+    var bg = $("modalBg");
+    bg.classList.add("open");
+    document.body.style.overflow = "hidden";
+    // 첫 보기에 포커스
+    setTimeout(function(){ var f=opts.querySelector(".opt"); if(f) f.focus(); }, 50);
+  }
+
+  function answer(it, choice, optsEl){
+    var correct = (choice === it.answer);
+    var buttons = optsEl.querySelectorAll(".opt");
+    for(var i=0;i<buttons.length;i++){
+      buttons[i].disabled = true;
+      var n = i+1;
+      if(n === it.answer) buttons[i].classList.add("correct");
+      if(n === choice && !correct) buttons[i].classList.add("wrong");
+    }
+
+    var firstTimeGet = !dex[it.id];
+    var fb = $("qFeedback");
+    var mean = meaningText(it);
+    if(correct){
+      fb.className = "feedback good show";
+      fb.innerHTML = '<span class="fb-icon">⭕ 정답!</span> 도감에 카드를 더했어요.' +
+        '<div class="fb-mean">'+escapeHtml(mean)+'</div>';
+      // 수집! 이번 모달에서 틀린 적이 없을 때만 "한 번에 맞힘"으로 표시.
+      if(firstTimeGet){
+        dex[it.id] = { ts: Date.now(), firstTry: !pendingNotFirst[it.id] };
+      }
+      // 이미 수집된 단어는 기존 기록(ts·firstTry) 유지
+      saveDex();
+      showToast("🃏 " + it.word + " 카드 수집!");
+    }else{
+      fb.className = "feedback bad show";
+      fb.innerHTML = '<span class="fb-icon">❌ 아쉬워요</span> 다시 골라 볼까요? 정답은 <b>'+(it.answer)+'번</b>이에요.' +
+        '<div class="fb-mean">'+escapeHtml(mean)+'</div>';
+      // 틀린 경우엔 수집하지 않음(다시 도전 가능). 이 단어를 이번 세션에서 틀렸음을 기록 →
+      // 나중에 맞혀도 "한 번에 맞힘" 표시는 주지 않음.
+      pendingNotFirst[it.id] = true;
+    }
+
+    // 액션 버튼
+    var actions = $("qActions");
+    actions.innerHTML = "";
+    if(!correct){
+      var retry = mkBtn("다시 풀기", false, function(){ openQuestion(it); });
+      actions.appendChild(retry);
+    }
+    var next = mkBtn(correct ? "다음 단어 고르기" : "탐험으로 돌아가기", true, function(){ closeModal(); });
+    actions.appendChild(next);
+
+    // 화면 갱신
+    renderExplore();
+    renderProgress();
+    if(correct) renderDex();
+    setTimeout(function(){ next.focus(); }, 60);
+  }
+
+  // 이번 세션에서 한 번이라도 틀린 단어 id (다시 맞혀도 "한 번에 맞힘" 표시 안 함)
+  var pendingNotFirst = {};
+
+  function mkBtn(label, primary, fn){
+    var b = document.createElement("button");
+    b.className = "btn" + (primary?" primary":"");
+    b.type = "button";
+    b.textContent = label;
+    b.addEventListener("click", fn);
+    return b;
+  }
+
+  function closeModal(){
+    var bg = $("modalBg");
+    bg.classList.remove("open");
+    document.body.style.overflow = "";
+    if(lastFocus && lastFocus.focus){ try{ lastFocus.focus(); }catch(e){} }
+  }
+
+  // ---- 탭 전환 ----
+  var currentView = "explore";
+  function switchView(v){
+    currentView = v;
+    var isEx = v==="explore";
+    $("tab-explore").setAttribute("aria-selected", String(isEx));
+    $("tab-dex").setAttribute("aria-selected", String(!isEx));
+    $("view-explore").hidden = !isEx;
+    $("view-dex").hidden = isEx;
+    if(isEx){ renderExplore(); } else { renderDex(); }
+    renderProgress();
+  }
+
+  // ---- helpers ----
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function escapeAttr(s){ return escapeHtml(s); }
+  function highlightWord(sentence, word){
+    var safe = escapeHtml(sentence);
+    if(!word) return safe;
+    var w = escapeHtml(word);
+    var idx = safe.indexOf(w);
+    if(idx === -1){
+      // 어간 변형 대비: 앞 2글자 이상 공통 접두 매칭 시도
+      var stem = w.length>=2 ? w.slice(0, Math.max(2, w.length-1)) : w;
+      idx = safe.indexOf(stem);
+      if(idx === -1) return safe;
+      // stem 부분만 강조(보수적)
+      return safe.slice(0,idx) + "<mark>" + safe.slice(idx, idx+stem.length) + "</mark>" + safe.slice(idx+stem.length);
+    }
+    return safe.slice(0,idx) + "<mark>" + w + "</mark>" + safe.slice(idx+w.length);
+  }
+
+  var toastTimer = null;
+  function showToast(msg){
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove("show"); }, 1800);
+  }
+
+  // ---- 이벤트 바인딩 ----
+  $("tab-explore").addEventListener("click", function(){ switchView("explore"); });
+  $("tab-dex").addEventListener("click", function(){ switchView("dex"); });
+  $("closeModal").addEventListener("click", closeModal);
+  $("modalBg").addEventListener("click", function(e){ if(e.target === this) closeModal(); });
+  document.addEventListener("keydown", function(e){
+    if(e.key === "Escape" && $("modalBg").classList.contains("open")) closeModal();
+  });
+  $("dexShowAll").addEventListener("click", function(){
+    dexShowFilteredMode=false; this.setAttribute("aria-pressed","true"); $("dexShowFiltered").setAttribute("aria-pressed","false"); renderDex();
+  });
+  $("dexShowFiltered").addEventListener("click", function(){
+    dexShowFilteredMode=true; this.setAttribute("aria-pressed","true"); $("dexShowAll").setAttribute("aria-pressed","false"); renderDex();
+  });
+
+  // ---- 시작 ----
+  buildFilters();
+  renderExplore();
+  renderProgress();
+})();
+</script>
+</body>
+</html>

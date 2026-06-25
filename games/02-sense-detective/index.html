@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<!--
+  게임명: 뜻 탐정 사무소 (Sense Detective Agency)
+  대상: 초등 3~6학년 어휘 학습 연구 프로토타입
+  핵심 동기 레버(foreground lever): 호기심 / 탐구 (curiosity / inquiry)
+    - 다의어·오용을 깊이 처리(deep processing)하도록 "사건 수사" 서사로 감쌈.
+  사용 문항 유형:
+    - 다 (다의어 변별): context=null, options=5문장. 정답=뜻이 다른 한 문장("범인").
+    - 마 (오용 탐지):   context=null, options=5문장. 정답=쓰임이 어색한 한 문장("범인").
+    각 문장에서 표제어(word)의 출현을 굵게 강조.
+  match -> cultivate 처리:
+    - match: 사건 고르기(다/마/혼합) + 학년 필터로 적합한 난이도·흥미 매칭.
+    - cultivate: 정답 직후 "왜 이 문장이 범인일까?" 자기설명 단계(직접 입력 OR '이유 보기').
+      이 자기설명이 호기심 -> 깊은 처리로 이어지는 핵심 장치.
+    - 외적 점수 없음. 보상 = "해결한 사건" 수 + 탐정 계급(case 누적).
+  데이터: ../../data/items.js 가 window.VOCAB_ITEMS(600개)를 전역으로 설정. fetch 미사용.
+  저장: localStorage(해결 사건 수, 계급, 자기설명 작성 횟수).
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>뜻 탐정 사무소</title>
+<style>
+  :root{
+    --bg:#0f1420;--surface:#1a2233;--surface2:#232d42;--line:#33405c;
+    --text:#eaf0fb;--muted:#9fb0cc;--brand:#5b8cff;--brand2:#7c5cff;
+    --ok:#3ecf8e;--no:#ff6b6b;--warn:#ffcc66;--r:16px;--pad:18px;
+    --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:radial-gradient(1200px 600px at 50% -10%,#1c2438 0%,var(--bg) 60%);
+    color:var(--text);font-family:var(--font);font-size:17px;line-height:1.55;
+    min-height:100vh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .wrap{max-width:560px;margin:0 auto;padding:16px 14px 40px;}
+  h1,h2,h3{margin:0;font-weight:800;letter-spacing:-.02em;}
+  button{font-family:inherit;cursor:pointer;border:none;}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    min-height:48px;padding:12px 18px;border-radius:14px;font-size:17px;font-weight:700;
+    background:var(--surface2);color:var(--text);border:1px solid var(--line);
+    transition:transform .06s ease, background .15s ease, border-color .15s ease;
+  }
+  .btn:active{transform:scale(.97);}
+  .btn:focus-visible{outline:3px solid var(--brand);outline-offset:2px;}
+  .btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand2));border-color:transparent;color:#fff;}
+  .btn.amber{background:linear-gradient(135deg,#caa14a,#ffcc66);border-color:transparent;color:#241a05;}
+  .btn.ghost{background:transparent;}
+  .btn[disabled]{opacity:.45;cursor:not-allowed;}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:var(--pad);}
+
+  /* ===== 헤더 ===== */
+  .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;}
+  .brandmark{display:flex;align-items:center;gap:9px;}
+  .logo{font-size:26px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.4));}
+  .brandtitle{font-size:19px;font-weight:800;}
+  .brandsub{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.02em;}
+  .ranktag{
+    display:flex;flex-direction:column;align-items:flex-end;text-align:right;
+    background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:7px 11px;
+  }
+  .ranktag .rk{font-size:13px;font-weight:800;color:var(--warn);}
+  .ranktag .cs{font-size:12px;color:var(--muted);}
+
+  /* ===== 화면 전환 ===== */
+  .screen{display:none;}
+  .screen.active{display:block;animation:fade .25s ease;}
+  @keyframes fade{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+
+  /* ===== 시작/설정 ===== */
+  .intro p{color:var(--muted);margin:.5em 0 0;}
+  .seg-label{font-size:14px;font-weight:700;color:var(--muted);margin:18px 0 8px;}
+  .seg{display:flex;gap:8px;flex-wrap:wrap;}
+  .chip{
+    flex:1 1 auto;min-width:64px;min-height:46px;padding:10px 12px;border-radius:12px;
+    background:var(--surface2);border:1px solid var(--line);color:var(--text);
+    font-weight:700;font-size:15px;text-align:center;
+  }
+  .chip[aria-pressed="true"]{background:rgba(91,140,255,.18);border-color:var(--brand);color:#fff;}
+  .chip:focus-visible{outline:3px solid var(--brand);outline-offset:2px;}
+  .start-actions{margin-top:22px;display:flex;flex-direction:column;gap:10px;}
+
+  /* ===== 사건 카드 ===== */
+  .casehead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;}
+  .caseno{font-size:13px;font-weight:800;color:var(--warn);letter-spacing:.04em;}
+  .pill{font-size:12px;font-weight:700;color:var(--muted);background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:4px 10px;}
+  .casefile{
+    background:linear-gradient(180deg,#202a40,#1a2233);
+    border:1px solid var(--line);border-left:5px solid var(--warn);
+    border-radius:var(--r);padding:16px 16px 14px;margin-bottom:14px;position:relative;
+  }
+  .casefile .stamp{position:absolute;top:10px;right:12px;font-size:22px;opacity:.85;}
+  .word-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:4px;}
+  .word-label{font-size:13px;color:var(--muted);font-weight:600;}
+  .word-target{font-size:24px;font-weight:800;color:#fff;}
+  .mission{font-size:15px;color:var(--text);margin-top:10px;font-weight:600;}
+  .mission b{color:var(--warn);}
+
+  /* ===== 보기(용의자 문장) ===== */
+  .suspects{display:flex;flex-direction:column;gap:10px;margin-top:4px;}
+  .suspect{
+    display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left;
+    padding:14px 14px;border-radius:14px;background:var(--surface2);
+    border:1px solid var(--line);color:var(--text);font-size:17px;line-height:1.5;
+    transition:background .12s,border-color .12s,transform .06s;
+  }
+  .suspect:active{transform:scale(.99);}
+  .suspect:focus-visible{outline:3px solid var(--brand);outline-offset:2px;}
+  .suspect .num{
+    flex:0 0 auto;width:28px;height:28px;border-radius:8px;background:var(--surface);
+    border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
+    font-weight:800;font-size:14px;color:var(--muted);margin-top:1px;
+  }
+  .suspect .txt{flex:1 1 auto;}
+  .suspect .txt b{color:#ffe39a;font-weight:800;}
+  .suspect.eliminated{opacity:.4;text-decoration:line-through;}
+  .suspect.eliminated .num::after{content:"✕";}
+  .suspect[disabled]{cursor:default;}
+  .suspect.is-correct{background:rgba(62,207,142,.16);border-color:var(--ok);}
+  .suspect.is-wrong{background:rgba(255,107,107,.16);border-color:var(--no);}
+  .suspect .mark{flex:0 0 auto;font-size:18px;font-weight:800;margin-top:1px;}
+
+  /* ===== 하단 도구 ===== */
+  .tools{display:flex;gap:10px;margin-top:16px;}
+  .tools .btn{flex:1 1 auto;font-size:15px;}
+  .hintcount{font-size:13px;color:var(--muted);text-align:center;margin-top:10px;}
+
+  /* ===== 판정/자기설명 ===== */
+  .verdict{margin-top:16px;}
+  .verdict-head{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:800;}
+  .verdict-head.ok{color:var(--ok);}
+  .verdict-head.no{color:var(--no);}
+  .verdict-icon{font-size:26px;}
+  .selfexp{margin-top:14px;background:var(--surface2);border:1px solid var(--line);border-radius:14px;padding:14px;}
+  .selfexp label{display:block;font-size:15px;font-weight:700;margin-bottom:8px;}
+  .selfexp textarea{
+    width:100%;min-height:74px;resize:vertical;border-radius:12px;padding:11px;
+    background:var(--surface);border:1px solid var(--line);color:var(--text);
+    font-family:inherit;font-size:16px;line-height:1.5;
+  }
+  .selfexp textarea:focus-visible{outline:3px solid var(--brand);outline-offset:1px;}
+  .selfexp .row{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;}
+  .selfexp .row .btn{flex:1 1 auto;font-size:15px;}
+  .reveal{
+    margin-top:12px;background:rgba(255,204,102,.10);border:1px solid rgba(255,204,102,.4);
+    border-radius:12px;padding:13px 14px;font-size:15.5px;line-height:1.6;
+  }
+  .reveal .rv-title{font-weight:800;color:var(--warn);margin-bottom:5px;display:flex;align-items:center;gap:7px;}
+  .reveal .culprit{color:#ffe39a;font-weight:800;}
+  .next-row{margin-top:16px;display:flex;gap:10px;}
+  .next-row .btn{flex:1 1 auto;}
+
+  /* ===== 결과 ===== */
+  .result-emoji{font-size:54px;text-align:center;margin:8px 0;}
+  .result-stat{display:flex;justify-content:space-around;text-align:center;margin:16px 0;gap:10px;}
+  .result-stat .n{font-size:30px;font-weight:800;color:var(--warn);}
+  .result-stat .l{font-size:13px;color:var(--muted);}
+
+  .footer-note{margin-top:22px;text-align:center;color:var(--muted);font-size:12px;line-height:1.5;}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0;}
+  .live{min-height:1px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brandmark">
+      <span class="logo" aria-hidden="true">🔍</span>
+      <div>
+        <div class="brandtitle">뜻 탐정 사무소</div>
+        <div class="brandsub">낱말의 진실을 밝혀라</div>
+      </div>
+    </div>
+    <div class="ranktag" id="rankTag" hidden>
+      <span class="rk" id="rankName">수습 탐정</span>
+      <span class="cs" id="rankCases">해결 0건</span>
+    </div>
+  </div>
+
+  <!-- ===== 시작 화면 ===== -->
+  <section class="screen active" id="screen-home" aria-label="시작">
+    <div class="card intro">
+      <h2>🕵️ 사건을 맡아 볼까요?</h2>
+      <p>다섯 개의 문장 중에 <b style="color:var(--warn)">'범인 문장' 하나</b>가 숨어 있어요.
+         뜻이 혼자만 다르거나, 낱말이 어색하게 쓰인 문장을 찾아내면 사건 해결!</p>
+      <p style="margin-top:10px">단서가 필요하면 <b>단서 요청</b>으로 확실한 가짜 한 개를 지울 수 있어요.</p>
+
+      <div class="seg-label">어떤 사건을 맡을까요?</div>
+      <div class="seg" id="modeSeg" role="group" aria-label="사건 종류 선택">
+        <button class="chip" data-mode="mix" aria-pressed="true">🧩 섞어서</button>
+        <button class="chip" data-mode="다" aria-pressed="false">🔀 뜻이 다른 하나</button>
+        <button class="chip" data-mode="마" aria-pressed="false">⚠️ 어색한 쓰임</button>
+      </div>
+
+      <div class="seg-label">학년을 골라 주세요</div>
+      <div class="seg" id="gradeSeg" role="group" aria-label="학년 선택">
+        <button class="chip" data-grade="0" aria-pressed="true">전체</button>
+        <button class="chip" data-grade="3" aria-pressed="false">3학년</button>
+        <button class="chip" data-grade="4" aria-pressed="false">4학년</button>
+        <button class="chip" data-grade="5" aria-pressed="false">5학년</button>
+        <button class="chip" data-grade="6" aria-pressed="false">6학년</button>
+      </div>
+
+      <div class="start-actions">
+        <button class="btn primary" id="startBtn">수사 시작하기 🔎</button>
+        <button class="btn ghost" id="resetProgressBtn" style="font-size:14px;min-height:40px">기록 초기화</button>
+      </div>
+    </div>
+    <p class="footer-note">해결한 사건이 쌓이면 탐정 계급이 올라가요. 점수 경쟁은 없어요. 천천히, 찬찬히!</p>
+  </section>
+
+  <!-- ===== 사건 화면 ===== -->
+  <section class="screen" id="screen-case" aria-label="사건">
+    <div class="casehead">
+      <span class="caseno" id="caseNo">사건 #1</span>
+      <span class="pill" id="casePill">유형</span>
+    </div>
+
+    <div class="casefile">
+      <span class="stamp" id="caseStamp" aria-hidden="true">📁</span>
+      <div class="word-line">
+        <span class="word-label">조사 대상 낱말</span>
+        <span class="word-target" id="caseWord">단어</span>
+      </div>
+      <div class="mission" id="caseMission">임무</div>
+    </div>
+
+    <div class="suspects" id="suspects" role="group" aria-label="용의자 문장 목록"></div>
+
+    <div class="tools">
+      <button class="btn amber" id="hintBtn">🔦 단서 요청</button>
+      <button class="btn ghost" id="quitBtn">수사 종료</button>
+    </div>
+    <div class="hintcount" id="hintCount">남은 단서 3개</div>
+
+    <!-- 판정 + 자기설명 (정답 선택 후 표시) -->
+    <div class="verdict" id="verdict" hidden></div>
+
+    <div class="live sr-only" id="liveRegion" aria-live="polite"></div>
+  </section>
+
+  <!-- ===== 결과 화면 ===== -->
+  <section class="screen" id="screen-result" aria-label="수사 결과">
+    <div class="card">
+      <div class="result-emoji" id="resultEmoji">🎖️</div>
+      <h2 style="text-align:center" id="resultTitle">수사 종료</h2>
+      <div class="result-stat">
+        <div><div class="n" id="rsSolved">0</div><div class="l">이번에 해결</div></div>
+        <div><div class="n" id="rsExplained">0</div><div class="l">이유 적은 사건</div></div>
+        <div><div class="n" id="rsTotalCases">0</div><div class="l">누적 해결</div></div>
+      </div>
+      <p style="text-align:center;color:var(--muted);margin:0" id="resultRank">현재 계급</p>
+      <div class="next-row" style="margin-top:18px">
+        <button class="btn primary" id="againBtn">다시 수사하기</button>
+        <button class="btn ghost" id="homeBtn">사무소로</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ---------- 상수 ---------- */
+  var HINTS_PER_SESSION = 3;
+  var CASES_PER_SESSION = 8;          // 한 번 수사 = 8개 사건
+  var LS_KEY = "senseDetective.v1";
+
+  var RANKS = [                        // 누적 해결 사건 기준 계급
+    {min:0,   name:"수습 탐정",   emoji:"🔰"},
+    {min:5,   name:"3급 탐정",   emoji:"🕵️"},
+    {min:12,  name:"2급 탐정",   emoji:"🔎"},
+    {min:25,  name:"1급 탐정",   emoji:"🎖️"},
+    {min:45,  name:"수석 탐정",   emoji:"🏅"},
+    {min:70,  name:"명탐정",     emoji:"👑"}
+  ];
+
+  /* ---------- 상태 ---------- */
+  var store = loadStore();
+  var settings = {mode:"mix", grade:0};
+  var session = null;  // {pool, order, idx, solved, explained}
+
+  /* ---------- DOM ---------- */
+  var $ = function(id){ return document.getElementById(id); };
+  var screens = {home:$("screen-home"), case:$("screen-case"), result:$("screen-result")};
+
+  /* ---------- 저장소 ---------- */
+  function loadStore(){
+    try{
+      var raw = localStorage.getItem(LS_KEY);
+      if(raw){ var o = JSON.parse(raw); if(o && typeof o.totalSolved==="number") return o; }
+    }catch(e){}
+    return {totalSolved:0, totalExplained:0};
+  }
+  function saveStore(){
+    try{ localStorage.setItem(LS_KEY, JSON.stringify(store)); }catch(e){}
+  }
+  function rankFor(n){
+    var r = RANKS[0];
+    for(var i=0;i<RANKS.length;i++){ if(n>=RANKS[i].min) r=RANKS[i]; }
+    return r;
+  }
+  function refreshRankTag(){
+    var r = rankFor(store.totalSolved);
+    $("rankName").textContent = r.emoji + " " + r.name;
+    $("rankCases").textContent = "해결 " + store.totalSolved + "건";
+    $("rankTag").hidden = false;
+  }
+
+  /* ---------- 데이터 ---------- */
+  function allItems(){
+    return (window.VOCAB_ITEMS || []).filter(function(it){
+      return it && (it.type === "다" || it.type === "마");
+    });
+  }
+  function buildPool(){
+    var items = allItems().filter(function(it){
+      if(settings.mode !== "mix" && it.type !== settings.mode) return false;
+      if(settings.grade !== 0 && it.grade !== settings.grade) return false;
+      return true;
+    });
+    return items;
+  }
+  function shuffle(arr){
+    var a = arr.slice();
+    for(var i=a.length-1;i>0;i--){
+      var j = Math.floor(Math.random()*(i+1));
+      var t=a[i]; a[i]=a[j]; a[j]=t;
+    }
+    return a;
+  }
+
+  /* ---------- 표제어 강조 ---------- */
+  // 한국어 활용형 대응: 표제어에서 끝 '다'를 떼어낸 어근의 가장 긴 접두를 문장에서 찾아 굵게.
+  function highlight(sentence, word){
+    var root = (word && word.length>1 && word.charAt(word.length-1)==="다")
+      ? word.slice(0,-1) : (word||"");
+    var idx = -1, matched = "";
+    for(var L=root.length; L>=1; L--){
+      var pre = root.slice(0,L);
+      var p = sentence.indexOf(pre);
+      if(p>=0){ idx=p; matched=pre; break; }
+    }
+    if(idx<0){ return escapeHTML(sentence); }
+    // 매칭 접두 뒤로 어미가 더 붙어 있으면 어절 끝까지 강조(공백/구두점 전까지).
+    var end = idx + matched.length;
+    while(end < sentence.length && !/[\s.,!?·…"'”’)\]]/.test(sentence.charAt(end))){
+      end++;
+    }
+    var before = sentence.slice(0,idx);
+    var hit = sentence.slice(idx,end);
+    var after = sentence.slice(end);
+    return escapeHTML(before) + "<b>" + escapeHTML(hit) + "</b>" + escapeHTML(after);
+  }
+  function escapeHTML(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  /* ---------- 화면 전환 ---------- */
+  function show(name){
+    for(var k in screens){ screens[k].classList.toggle("active", k===name); }
+    window.scrollTo(0,0);
+  }
+
+  /* ---------- 시작 설정 UI ---------- */
+  function wireSeg(segId, key){
+    var seg = $(segId);
+    seg.addEventListener("click", function(e){
+      var btn = e.target.closest(".chip"); if(!btn) return;
+      var val = (key==="grade") ? parseInt(btn.getAttribute("data-grade"),10) : btn.getAttribute("data-mode");
+      settings[key] = val;
+      Array.prototype.forEach.call(seg.querySelectorAll(".chip"), function(c){
+        c.setAttribute("aria-pressed", c===btn ? "true":"false");
+      });
+    });
+  }
+
+  /* ---------- 세션 시작 ---------- */
+  function startSession(){
+    var pool = buildPool();
+    if(pool.length === 0){
+      announce("그 조건에 맞는 사건이 없어요. 다른 학년이나 종류를 골라 주세요.");
+      return;
+    }
+    // 풀이 작으면 순환/재섞기. 8개가 찰 때까지 섞은 풀을 이어 붙인 뒤 잘라낸다.
+    var order = [];
+    while(order.length < CASES_PER_SESSION){
+      order = order.concat(shuffle(pool));
+    }
+    order = order.slice(0, CASES_PER_SESSION);
+    session = {order:order, idx:0, solved:0, explained:0, hints:HINTS_PER_SESSION};
+    show("case");
+    renderCase();
+  }
+
+  /* ---------- 사건 렌더 ---------- */
+  function renderCase(){
+    var item = session.order[session.idx];
+    session.current = {
+      item:item, answered:false, eliminated:{}, usedHintThisCase:false
+    };
+    $("verdict").hidden = true;
+    $("verdict").innerHTML = "";
+
+    $("caseNo").textContent = "사건 #" + (session.idx+1) + " / " + session.order.length;
+    var isDa = item.type === "다";
+    $("casePill").textContent = isDa ? "다의어 변별" : "오용 탐지";
+    $("caseStamp").textContent = isDa ? "🧩" : "⚠️";
+    $("caseWord").textContent = item.word;
+    $("caseMission").innerHTML = isDa
+      ? '다섯 문장 중 <b>뜻이 혼자만 다른</b> 문장을 찾으세요.'
+      : '다섯 문장 중 낱말이 <b>어색하게 쓰인</b> 문장을 찾으세요.';
+
+    // 보기 렌더
+    var box = $("suspects");
+    box.innerHTML = "";
+    item.options.forEach(function(opt, i){
+      var b = document.createElement("button");
+      b.className = "suspect";
+      b.setAttribute("data-i", String(i));
+      b.setAttribute("type","button");
+      b.innerHTML =
+        '<span class="num" aria-hidden="true">'+(i+1)+'</span>' +
+        '<span class="txt">'+highlight(opt, item.word)+'</span>' +
+        '<span class="mark" aria-hidden="true"></span>';
+      b.setAttribute("aria-label", (i+1)+"번 용의자 문장: "+opt);
+      b.addEventListener("click", function(){ onPick(i); });
+      box.appendChild(b);
+    });
+
+    // 도구 상태
+    updateHintUI();
+    $("hintBtn").disabled = false;
+    announce("사건 " + (session.idx+1) + "번. 조사 대상 낱말은 " + item.word + ". 범인 문장을 고르세요.");
+  }
+
+  function updateHintUI(){
+    $("hintCount").textContent = "남은 단서 " + session.hints + "개";
+    var cur = session.current;
+    var noMoreToEliminate = countRemaining() <= 2; // 정답+오답1 남으면 더 안 지움
+    $("hintBtn").disabled = cur.answered || session.hints<=0 || cur.usedHintThisCase || noMoreToEliminate;
+  }
+  function countRemaining(){
+    var cur = session.current, n=0;
+    for(var i=0;i<cur.item.options.length;i++){ if(!cur.eliminated[i]) n++; }
+    return n;
+  }
+
+  /* ---------- 단서 요청: 확실한 오답 한 개 제거 ---------- */
+  function onHint(){
+    var cur = session.current;
+    if(cur.answered || session.hints<=0 || cur.usedHintThisCase) return;
+    var answerIdx = cur.item.answer - 1;
+    var candidates = [];
+    for(var i=0;i<cur.item.options.length;i++){
+      if(i!==answerIdx && !cur.eliminated[i]) candidates.push(i);
+    }
+    if(countRemaining() <= 2 || candidates.length===0) return; // 안전장치
+    var pick = candidates[Math.floor(Math.random()*candidates.length)];
+    cur.eliminated[pick] = true;
+    cur.usedHintThisCase = true;
+    session.hints--;
+    var btn = $("suspects").querySelector('.suspect[data-i="'+pick+'"]');
+    if(btn){ btn.classList.add("eliminated"); btn.disabled = true; }
+    updateHintUI();
+    announce((pick+1)+"번은 범인이 아니에요. 후보에서 지웠어요.");
+  }
+
+  /* ---------- 보기 선택 ---------- */
+  function onPick(i){
+    var cur = session.current;
+    if(cur.answered || cur.eliminated[i]) return;
+    cur.answered = true;
+    var answerIdx = cur.item.answer - 1;
+    var correct = (i === answerIdx);
+    if(correct){ session.solved++; }
+
+    // 보기 잠그고 표시
+    var btns = $("suspects").querySelectorAll(".suspect");
+    Array.prototype.forEach.call(btns, function(b){
+      var bi = parseInt(b.getAttribute("data-i"),10);
+      b.disabled = true;
+      var mark = b.querySelector(".mark");
+      if(bi === answerIdx){
+        b.classList.add("is-correct");
+        if(mark){ mark.textContent = "⭕"; }
+      }
+      if(bi === i && !correct){
+        b.classList.add("is-wrong");
+        if(mark){ mark.textContent = "❌"; }
+      }
+    });
+
+    $("hintBtn").disabled = true;
+    renderVerdict(correct, cur.item);
+  }
+
+  /* ---------- 판정 + 자기설명(cultivate) ---------- */
+  function renderVerdict(correct, item){
+    var v = $("verdict");
+    var isDa = item.type === "다";
+    var culpritSentence = item.options[item.answer-1];
+
+    v.innerHTML =
+      '<div class="verdict-head '+(correct?"ok":"no")+'">' +
+        '<span class="verdict-icon" aria-hidden="true">'+(correct?"⭕":"❌")+'</span>' +
+        '<span>'+(correct ? "사건 해결! 범인을 찾았어요" : "이번엔 놓쳤어요. 진짜 범인은 따로 있었어요")+'</span>' +
+      '</div>' +
+      '<div class="selfexp">' +
+        '<label for="reasonBox">🧠 왜 이 문장이 범인일까요? <span style="color:var(--muted);font-weight:600">(생각을 적어 보면 더 오래 기억돼요)</span></label>' +
+        '<textarea id="reasonBox" placeholder="예) 다른 문장은 ~ 뜻인데, 이 문장만 ~ 뜻이라서…"></textarea>' +
+        '<div class="row">' +
+          '<button class="btn primary" id="seeReasonBtn">이유 보기 🔓</button>' +
+        '</div>' +
+        '<div id="revealBox"></div>' +
+      '</div>' +
+      '<div class="next-row">' +
+        '<button class="btn ghost" id="nextBtn" disabled>다음 사건 ▶</button>' +
+      '</div>';
+    v.hidden = false;
+
+    $("seeReasonBtn").addEventListener("click", function(){
+      revealExplanation(item, culpritSentence, isDa);
+    });
+    $("nextBtn").addEventListener("click", nextCase);
+
+    // 판정 직후 포커스를 자기설명 입력으로(키보드 사용자)
+    var rb = $("reasonBox");
+    if(rb){ try{ rb.focus(); }catch(e){} }
+    announce(correct ? "정답! 왜 그런지 이유를 적거나 이유 보기를 눌러 보세요."
+                     : "아쉬워요. 정답 문장을 표시했어요. 이유를 살펴보세요.");
+    v.scrollIntoView({behavior:"smooth", block:"nearest"});
+  }
+
+  function revealExplanation(item, culpritSentence, isDa){
+    // 자기설명을 적었으면 카운트 (한 사건당 1회)
+    var cur = session.current;
+    var typed = ($("reasonBox").value || "").trim();
+    if(typed.length >= 2 && !cur.countedExplain){
+      cur.countedExplain = true;
+      session.explained++;
+      store.totalExplained++;
+    }
+    var box = $("revealBox");
+    var head = isDa ? "🔎 사건의 진실 (뜻이 다른 까닭)" : "🔎 사건의 진실 (어색한 까닭)";
+    var body = isDa
+      ? '범인 문장 <span class="culprit">“'+escapeHTML(culpritSentence)+'”</span> 에서 ' +
+        '<b style="color:#ffe39a">'+escapeHTML(item.word)+'</b> 는 나머지 네 문장과 <b>다른 뜻</b>으로 쓰였어요. ' +
+        '같은 낱말이라도 문장마다 뜻이 달라질 수 있다는 걸 기억해요. (다의어)'
+      : '범인 문장 <span class="culprit">“'+escapeHTML(culpritSentence)+'”</span> 에서는 ' +
+        '<b style="color:#ffe39a">'+escapeHTML(item.word)+'</b> 가 <b>어울리지 않는 자리</b>에 쓰였어요. ' +
+        '나머지 문장에서는 자연스럽지만, 이 문장에서는 뜻이나 짝이 맞지 않아 어색해요. (오용)';
+    box.innerHTML =
+      '<div class="reveal">' +
+        '<div class="rv-title">'+head+'</div>' +
+        '<div>'+body+'</div>' +
+      '</div>';
+    $("seeReasonBtn").textContent = "이유 확인했어요 ✓";
+    $("seeReasonBtn").disabled = true;
+    $("nextBtn").disabled = false;
+    $("nextBtn").focus && $("nextBtn").focus();
+    saveStore();
+    announce("이유를 공개했어요. 다음 사건으로 넘어갈 수 있어요.");
+  }
+
+  /* ---------- 다음 사건 / 종료 ---------- */
+  function nextCase(){
+    // 해결 사건 누적은 정답 시점이 아니라 진행 종료 시 한 번에 반영하면 중복 우려.
+    // -> 정답을 맞힌 사건은 즉시 누적에 반영(여기서).
+    session.idx++;
+    if(session.idx >= session.order.length){
+      finishSession();
+    }else{
+      renderCase();
+    }
+  }
+
+  function finishSession(){
+    // 이번 세션에서 해결한 사건을 누적에 더한다.
+    store.totalSolved += session.solved;
+    saveStore();
+    refreshRankTag();
+
+    var r = rankFor(store.totalSolved);
+    $("resultEmoji").textContent = session.solved >= Math.ceil(session.order.length*0.6) ? "🏆" : "🔎";
+    $("resultTitle").textContent = session.solved === session.order.length
+      ? "전부 해결! 완벽한 수사" : "수사 종료";
+    $("rsSolved").textContent = session.solved;
+    $("rsExplained").textContent = session.explained;
+    $("rsTotalCases").textContent = store.totalSolved;
+    $("resultRank").innerHTML = "현재 계급 &nbsp;<b style='color:var(--warn)'>"+r.emoji+" "+r.name+"</b>";
+    show("result");
+    announce("수사 종료. 이번에 " + session.solved + "건 해결, 누적 " + store.totalSolved + "건.");
+  }
+
+  /* ---------- 접근성 안내 ---------- */
+  function announce(msg){
+    var lr = $("liveRegion");
+    if(lr){ lr.textContent = ""; setTimeout(function(){ lr.textContent = msg; }, 30); }
+  }
+
+  /* ---------- 이벤트 ---------- */
+  function wire(){
+    wireSeg("modeSeg","mode");
+    wireSeg("gradeSeg","grade");
+
+    $("startBtn").addEventListener("click", startSession);
+    $("hintBtn").addEventListener("click", onHint);
+    $("quitBtn").addEventListener("click", function(){ if(session) finishSession(); });
+    $("againBtn").addEventListener("click", startSession);
+    $("homeBtn").addEventListener("click", function(){ show("home"); });
+    $("resetProgressBtn").addEventListener("click", function(){
+      store = {totalSolved:0, totalExplained:0};
+      saveStore(); refreshRankTag();
+      announce("탐정 기록을 초기화했어요.");
+    });
+
+    // 보기 키보드: 1~5 숫자키로 선택
+    document.addEventListener("keydown", function(e){
+      if(!screens.case.classList.contains("active")) return;
+      if(session && session.current && !session.current.answered){
+        if(e.key>="1" && e.key<="5"){
+          var i = parseInt(e.key,10)-1;
+          if(i < session.current.item.options.length){ onPick(i); }
+        }else if(e.key==="h" || e.key==="H"){
+          onHint();
+        }
+      }
+    });
+  }
+
+  /* ---------- 초기화 ---------- */
+  function init(){
+    if(!window.VOCAB_ITEMS || allItems().length===0){
+      $("screen-home").innerHTML =
+        '<div class="card"><h2>⚠️ 데이터를 불러오지 못했어요</h2>' +
+        '<p style="color:var(--muted)">../../data/items.js 를 찾을 수 없습니다.</p></div>';
+      return;
+    }
+    refreshRankTag();
+    wire();
+  }
+  init();
+})();
+</script>
+</body>
+</html>

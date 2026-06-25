@@ -1,0 +1,168 @@
+<!doctype html>
+<!-- 어휘 게임 런처 — 동기 적합(H_C) 프로토타입 14종. 토픽(동기 레버)별 묶음 + 상단 메뉴. 모바일 우선. 외부 의존성 0. -->
+<html lang="ko">
+<head>
+<meta name="robots" content="noindex,nofollow">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>어휘 게임 세트 — 동기 적합 프로토타입</title>
+<script src="data/items.js"></script>
+<style>
+:root{--bg:#0f1420;--surface:#1a2233;--surface2:#232d42;--line:#33405c;--text:#eaf0fb;--muted:#9fb0cc;--brand:#5b8cff;--brand2:#7c5cff;--ok:#3ecf8e;--no:#ff6b6b;--warn:#ffcc66;--r:16px;--pad:18px;--font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;}
+*{box-sizing:border-box;-webkit-text-size-adjust:100%}
+html,body{overflow-x:hidden}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1a2440,#0f1420);background-attachment:fixed;color:var(--text);font-family:var(--font);line-height:1.55}
+.wrap{max-width:1040px;margin:0 auto;padding:20px 16px calc(64px + env(safe-area-inset-bottom))}
+h1{font-size:1.6rem;margin:.2em 0}
+.sub{color:var(--muted);margin:0 0 12px;font-size:.95rem}
+.stat{display:flex;gap:10px 16px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:11px 15px;margin:0 0 14px;font-size:.86rem}
+.stat b{color:var(--brand)}
+/* 상단 메뉴(칩) — 모바일 가로 스크롤, sticky */
+nav{position:sticky;top:0;z-index:20;margin:0 -16px 18px;padding:10px 16px;background:rgba(15,20,32,.86);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:nowrap}
+nav .chip{display:inline-block;font:inherit;font-size:.9rem;color:var(--text);background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:9px 14px;margin-right:8px;cursor:pointer;min-height:40px}
+nav .chip.active{background:var(--brand);border-color:var(--brand);color:#0b1020;font-weight:700}
+nav .chip .c{opacity:.65;font-size:.82em;margin-left:4px}
+.lever-sec{margin:0 0 22px}
+.lever-sec h2{font-size:1.12rem;margin:.2em 0 .6em;display:flex;align-items:center;gap:8px}
+.lever-sec h2 .dot{width:10px;height:10px;border-radius:50%;background:var(--brand2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:14px}
+.card{position:relative;display:block;text-decoration:none;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;transition:transform .15s,border-color .15s}
+.card:hover{transform:translateY(-3px);border-color:var(--brand)}
+.card:active{transform:translateY(0)}
+.thumb{position:relative;aspect-ratio:1/1;background:#0b0f1a}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.qmark{position:absolute;top:9px;right:9px;z-index:3;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:rgba(11,15,26,.8);color:var(--text);font-weight:700;font-size:1rem;line-height:28px;text-align:center;cursor:pointer;user-select:none}
+.qmark:hover{background:var(--brand);color:#0b1020;border-color:var(--brand)}
+.overlay{position:absolute;inset:0;z-index:2;pointer-events:none;opacity:0;transition:opacity .15s;background:linear-gradient(180deg,rgba(11,15,26,.5),rgba(11,15,26,.95));padding:14px;display:flex;flex-direction:column;justify-content:flex-end;font-size:.86rem}
+.card:hover .overlay,.card.show .overlay{opacity:1}
+.overlay .blurb{font-size:.9rem;margin-bottom:6px}
+.overlay .meta{font-size:.8rem;color:var(--muted)}
+.overlay .meta .types{color:var(--text)}
+.overlay .note{font-size:.78rem;color:var(--warn);border-top:1px dashed rgba(255,255,255,.2);margin-top:7px;padding-top:6px}
+.cap{padding:11px 13px}
+.cap .no{font-size:.76rem;color:var(--muted)}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 5px}
+.lever{display:inline-block;font-size:.72rem;color:#0f1420;background:var(--warn);border-radius:999px;padding:2px 9px;font-weight:700}
+.cross{display:inline-block;font-size:.7rem;color:var(--text);background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+.cap h2{margin:.1em 0 0;font-size:1.1rem}
+footer{margin-top:30px;color:var(--muted);font-size:.83rem;border-top:1px solid var(--line);padding-top:14px}
+a.doc{color:var(--brand)}
+/* 넓은 화면: 메뉴를 좌측 사이드바로 */
+@media (min-width:960px){
+  .layout{display:grid;grid-template-columns:200px 1fr;gap:24px;align-items:start}
+  nav{position:sticky;top:16px;margin:0;padding:8px;white-space:normal;overflow:visible;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+  nav .chip{display:block;width:100%;text-align:left;margin:0 0 6px}
+}
+@media (max-width:380px){ .grid{grid-template-columns:1fr} h1{font-size:1.4rem} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>어휘 게임 세트 <span style="color:var(--muted);font-weight:400;font-size:.95rem">— 동기 적합 프로토타입</span></h1>
+  <p class="sub">국어 어휘 600문항(3~6학년·난이도 평정)을 <b>서로 다른 동기 레버</b>의 게임에 실어, 가설 H_C("동기 적합 &gt; 난이도 적합")의 '동기 적합' 처치를 구현한 프로토타입 14종. 상단 메뉴로 레버별 탐색.</p>
+  <div class="stat" id="stat">데이터 로딩 중…</div>
+  <p style="margin:0 0 16px"><a href="collection.html" style="display:inline-block;text-decoration:none;color:#0b1020;background:var(--warn);font-weight:700;border-radius:999px;padding:8px 16px;font-size:.92rem">🃏 나만의 카드 컬렉션</a></p>
+  <div class="layout">
+    <nav id="nav" aria-label="동기 레버 메뉴"></nav>
+    <main id="main"></main>
+  </div>
+  <footer>
+    설계 근거: <a class="doc" href="../../docs/research-ideas/2026-06-22-vocab-game-gamification-survey.md">배경 서베이</a> ·
+    <a class="doc" href="../../docs/research-ideas/2026-06-23-game-ideation-framework.md">프레임워크</a> ·
+    <a class="doc" href="../../docs/research-ideas/2026-06-23-vocab-game-catalog.md">확장 카탈로그</a> ·
+    <a class="doc" href="SPECIFICATIONS.md">게임 명세</a>.
+    각 게임은 자기완결 단일 HTML(외부 의존성 0)이며 <code>data/items.js</code>를 읽습니다.
+  </footer>
+</div>
+<script>
+const LEVERS = ["유능감·숙달","관계성","자율성·흥미","호기심·탐구","외적보상·도전","유용성·산출"];
+const GAMES = [
+  {n:"01", name:"숙련의 탑", href:"games/01-mastery-tower/index.html", levers:["유능감·숙달"], players:"1인",
+   blurb:"난이도 적응으로 탑을 오르며 '이전의 나'보다 성장. <b>난이도 적합 베이스라인</b> 겸용.", types:"가·나·라", note:"cultivate: 점수 대신 숙련·과정 피드백"},
+  {n:"02", name:"뜻 탐정 사무소", href:"games/02-sense-detective/index.html", levers:["호기심·탐구"], players:"1인",
+   blurb:"5문장 중 '범인'(뜻이 다른·어색한 문장)을 찾는 추리. 희소·고급 유형을 빛내는 곳.", types:"다·마", note:"cultivate: 왜 틀렸나 자기설명(깊은 처리)"},
+  {n:"03", name:"어휘 배틀", href:"games/03-word-battle/index.html", levers:["관계성"], players:"2인 패스앤플레이",
+   blurb:"한 기기로 둘이 번갈아. 도움 찬스·협동 라운드로 경쟁을 협동으로.", types:"라·다·가", note:"cultivate: 경쟁 → 협동 점수"},
+  {n:"04", name:"단어 수집 도감", href:"games/04-word-collector/index.html", levers:["자율성·흥미"], players:"1인",
+   blurb:"학년·유형·난이도를 직접 골라 탐험. 시간압박 없이 단어 카드를 도감에 수집.", types:"전 유형", note:"cultivate: 자율성 자체가 핵심 레버"},
+  {n:"05", name:"스피드 낱말", href:"games/05-speed-arcade/index.html", levers:["외적보상·도전"], players:"1인",
+   blurb:"시간압박·점수·콤보의 <b>match 극단</b>. 점수↔키우기 토글로 과잉정당화를 실험.", types:"가·나·라", note:"테스트베드: match vs cultivate 대비"},
+  {n:"06", name:"실생활 퀘스트", href:"games/06-utility-quest/index.html", levers:["유용성·산출"], players:"1인",
+   blurb:"실생활 시나리오 + 빈칸 산출 + '친구에게 설명하기'. <b>재인→산출 전이</b> 트랙.", types:"가·나·라 + 마", note:"cultivate: 가르치기·유용성"},
+  {n:"07", name:"협동 이야기 짓기", href:"games/07-coop-story/index.html", levers:["관계성","유용성·산출"], players:"2인",
+   blurb:"둘이 단어를 함께 얻어 <b>공동 이야기</b>를 한 문장씩 완성. 점수·승패 없음.", types:"라·가", note:"cultivate: 경쟁 없는 공동 창작 + 산출"},
+  {n:"08", name:"릴레이 뜻풀이", href:"games/08-relay-clue/index.html", levers:["관계성","자율성·흥미"], players:"2인",
+   blurb:"한 명이 단어를 말 안 하고 단서를 주면, 다른 명이 단어를 맞힘. 역할 교대.", types:"가·나·라", note:"cultivate: '함께 맞힌 개수'를 점수보다 앞에"},
+  {n:"09", name:"모둠 대항 팀전", href:"games/09-team-battle/index.html", levers:["관계성"], players:"교실/2~4팀",
+   blurb:"교실 화면 팀전. 진행자 모드 + 번갈아 모드. 모둠 소속·공동 성취.", types:"가·나·라", note:"cultivate: '우리 반이 함께 푼 총 개수' · 📺 큰 화면 우선"},
+  {n:"10", name:"다의어 설득 토론", href:"games/10-polysemy-debate/index.html", levers:["관계성","호기심·탐구"], players:"2인",
+   blurb:"각자 '범인 문장'을 고르고 <b>토론·설득</b>해 한 답으로 합의. 합의+정답에 큰 보상.", types:"다·마", note:"cultivate: 설득·합의 = 깊은 처리 + 관계"},
+  {n:"11", name:"거꾸로 사전", href:"games/11-reverse-dict/index.html", levers:["호기심·탐구","유용성·산출"], players:"1인",
+   blurb:"뜻을 보고 <b>낱말을 직접 떠올려</b> 입력/선택. 푼 낱말이 '내 사전'에 쌓임. 재인→산출.", types:"가·나·라", note:"cultivate: 인식이 아니라 산출"},
+  {n:"12", name:"약점 도장", href:"games/12-weakness-dojo/index.html", levers:["유능감·숙달"], players:"1인",
+   blurb:"틀린 낱말만 모아 <b>간격반복(Leitner)</b>으로 집중 숙달. 띠 등급으로 성장 확인.", types:"가·나·라 · SRS", note:"cultivate: 내 약점을 정복하는 숙련"},
+  {n:"13", name:"단어 정원", href:"games/13-word-garden/index.html", levers:["자율성·흥미"], players:"1인",
+   blurb:"고른 낱말을 풀면 <b>정원에 식물이 자람</b>. 시간·점수 없이 내 공간을 가꿈.", types:"전 유형", note:"cultivate: 자율·소유, 키우는 재미"},
+  {n:"14", name:"보스전", href:"games/14-boss-battle/index.html", levers:["외적보상·도전","유능감·숙달"], players:"1인",
+   blurb:"학년에서 <b>가장 어려운 낱말</b>로 만든 보스를 HP·하트로 격파. 난이도 평정값 활용.", types:"가·나·라", note:"cultivate: 승리 후 '배운 어려운 낱말' 정리"},
+];
+
+function cardHTML(g, inLever){
+  const folder = g.href.split("/")[1];
+  const others = g.levers.filter(l=>l!==inLever);
+  const cross = others.length ? `<span class="cross">＋ ${others.join(" · ")}</span>` : "";
+  return `<a class="card" href="${g.href}" data-levers="${g.levers.join("|")}">
+    <div class="thumb">
+      <img src="assets/${folder}.png" loading="lazy" alt="${g.name} 대표 이미지">
+      <span class="qmark" role="button" tabindex="0" aria-label="${g.name} 설명 보기">?</span>
+      <div class="overlay"><div class="blurb">${g.blurb}</div><div class="meta">문항유형 <span class="types">${g.types}</span> · ${g.players}</div><div class="note">${g.note}</div></div>
+    </div>
+    <div class="cap">
+      <div class="no">${g.n}${others.length?" · 여러 레버":""}</div>
+      <div class="badges"><span class="lever">${inLever}</span>${cross}</div>
+      <h2>${g.name}</h2>
+    </div>
+  </a>`;
+}
+
+const main = document.getElementById("main");
+const nav = document.getElementById("nav");
+// 섹션 렌더 (레버별; 멀티 레버 게임은 해당 레버마다 노출)
+main.innerHTML = LEVERS.map(l=>{
+  const gs = GAMES.filter(g=>g.levers.includes(l));
+  return `<section class="lever-sec" data-lever="${l}">
+    <h2><span class="dot"></span>${l} <span style="color:var(--muted);font-weight:400;font-size:.8rem">(${gs.length})</span></h2>
+    <div class="grid">${gs.map(g=>cardHTML(g,l)).join("")}</div>
+  </section>`;
+}).join("");
+// 메뉴 칩
+const counts = Object.fromEntries(LEVERS.map(l=>[l, GAMES.filter(g=>g.levers.includes(l)).length]));
+nav.innerHTML = `<button class="chip active" data-f="전체">전체 <span class="c">${GAMES.length}</span></button>` +
+  LEVERS.map(l=>`<button class="chip" data-f="${l}">${l} <span class="c">${counts[l]}</span></button>`).join("");
+nav.addEventListener("click", e=>{
+  const b = e.target.closest(".chip"); if(!b) return;
+  const f = b.getAttribute("data-f");
+  [...nav.querySelectorAll(".chip")].forEach(c=>c.classList.toggle("active", c===b));
+  [...main.querySelectorAll(".lever-sec")].forEach(s=>{
+    s.style.display = (f==="전체" || s.getAttribute("data-lever")===f) ? "" : "none";
+  });
+  window.scrollTo({top:0, behavior:"smooth"});
+});
+
+// 물음표(?) 탭 → 설명 토글 (모바일; 데스크톱은 호버로도 노출). 카드 이동은 막음.
+function toggleDesc(q){ const c=q.closest(".card"); if(c) c.classList.toggle("show"); }
+main.addEventListener("click", e=>{ const q=e.target.closest(".qmark"); if(!q) return; e.preventDefault(); e.stopPropagation(); toggleDesc(q); });
+main.addEventListener("keydown", e=>{ const q=e.target.closest(".qmark"); if(!q) return; if(e.key==="Enter"||e.key===" "){ e.preventDefault(); e.stopPropagation(); toggleDesc(q);} });
+
+// 통계
+(function(){
+  const el=document.getElementById("stat"); const it=window.VOCAB_ITEMS||[];
+  if(!it.length){el.textContent="⚠ data/items.js 를 불러오지 못했습니다.";return;}
+  const byType={}; it.forEach(x=>byType[x.type]=(byType[x.type]||0)+1);
+  const names={"가":"뜻풀이","나":"맥락의미","다":"다의어","라":"유의어","마":"오용"};
+  const tparts=Object.keys(byType).sort().map(t=>names[t]+" "+byType[t]);
+  el.innerHTML=`<span>게임 <b>${GAMES.length}</b>종</span><span>문항 <b>${it.length}</b>개</span><span>학년 3·4·5·6</span><span>유형: ${tparts.join(" · ")}</span>`;
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<!--
+  게임명: 모둠 대항 팀전 (Team Battle)
+  전경 동기 레버: 관계성 (소속감 / 우리 모둠). 교실 큰 화면 또는 한 기기, 서버 없음.
+  사용 문항유형: 가(뜻풀이-명사개념) + 나(맥락의미-용언) + 라(유의어).
+    셋 다 맥락 문장(context)이 있어 word를 강조하고, 보기는 뜻/유의어, 정답=options[answer-1].
+  두 가지 진행 방식(시작 화면에서 선택):
+    1) 진행자 모드 — 교사가 모둠 수(2~4)·이름을 정하고, 큰 화면에 문제를 띄워 읽어 준 뒤
+       정답을 맞힌 모둠을 탭(또는 "아무도 못 맞힘")해 모둠별 점수판을 올린다. 매 라운드 정답 뜻+짧은 풀이를 공개.
+    2) 번갈아 모드 — 두 모둠이 한 기기에서 세트를 번갈아 풀고, 모둠 전환 사이에 핸드오프 화면을 둔 뒤 점수를 비교.
+  match→cultivate 처리: 승패보다 소속감/함께한 성취를 키운다.
+    - 끝 화면에서 모둠 순위와 함께 "우리 반이 함께 푼 총 개수"를 크게 보여 참여 자체를 축하한다(특정 모둠의 승리만 강조하지 않음).
+    - 모둠 이름은 익명(모둠 1·모둠 2…)을 기본값으로 두어 개인이 아닌 '우리 모둠'으로 묶는다.
+    - O/X는 색만이 아니라 아이콘+글자로 함께 표시한다.
+-->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>모둠 대항 팀전</title>
+<style>
+:root{
+  --bg:#0f1420; --surface:#1a2233; --surface2:#232d42; --line:#33405c;
+  --text:#eaf0fb; --muted:#9fb0cc; --brand:#5b8cff; --brand2:#7c5cff;
+  --ok:#3ecf8e; --no:#ff6b6b; --warn:#ffcc66;
+  --r:16px; --pad:18px; --font:-apple-system,"Apple SD Gothic Neo","Pretendard",Segoe UI,Roboto,sans-serif;
+  /* 모둠 색 (최대 4) */
+  --t0:#5b8cff; --t1:#3ecf8e; --t2:#ffcc66; --t3:#ff8fb1;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg); color:var(--text); font-family:var(--font);
+  font-size:18px; line-height:1.55; -webkit-text-size-adjust:100%;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.wrap{max-width:980px; margin:0 auto; padding:20px 16px 48px;}
+h1{font-size:clamp(24px,4vw,38px); margin:6px 0 2px; letter-spacing:-.4px;}
+.sub{color:var(--muted); font-size:15px; margin:0 0 18px;}
+.card{background:var(--surface); border:1px solid var(--line); border-radius:var(--r); padding:var(--pad); margin-bottom:16px;}
+.muted{color:var(--muted);}
+.small{font-size:14px;}
+.center{text-align:center;}
+.hidden{display:none !important;}
+hr.div{border:none; border-top:1px solid var(--line); margin:16px 0;}
+
+/* 버튼 */
+button{font-family:var(--font);}
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:52px; padding:12px 18px; width:100%;
+  border:1px solid var(--line); border-radius:14px; background:var(--surface2);
+  color:var(--text); font-size:18px; font-weight:600; cursor:pointer;
+}
+.btn:focus-visible,.opt:focus-visible,.field:focus-visible,.teampick:focus-visible,.seg button:focus-visible{outline:3px solid var(--warn); outline-offset:2px;}
+.btn.primary{background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent;}
+.btn.big{min-height:64px; font-size:21px;}
+.btn.ghost{background:transparent;}
+.btn:disabled{opacity:.45; cursor:default;}
+.btn-row{display:flex; gap:12px; margin-top:14px; flex-wrap:wrap;}
+.btn-row .btn{width:auto; flex:1; min-width:140px;}
+
+/* 세그먼트 선택 */
+.seg{display:flex; gap:8px; flex-wrap:wrap; margin:8px 0;}
+.seg button{
+  flex:1; min-width:88px; min-height:48px; border:1px solid var(--line);
+  background:var(--surface2); color:var(--text); border-radius:12px; font-size:17px; font-weight:600; cursor:pointer;
+}
+.seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--brand),var(--brand2)); border-color:transparent;}
+
+/* 입력 */
+.field{
+  width:100%; min-height:50px; padding:10px 14px; font-size:18px;
+  border:1px solid var(--line); border-radius:12px; background:#0d1322; color:var(--text);
+}
+.field::placeholder{color:#6b7c9c;}
+.namegrid{display:flex; flex-direction:column; gap:12px; margin:12px 0 4px;}
+.namerow{display:flex; align-items:center; gap:12px;}
+.dot{width:18px; height:18px; border-radius:50%; flex:0 0 auto;}
+.namerow label{font-size:14px; color:var(--muted);}
+
+/* 점수판 (진행자 모드) */
+.score-row{display:flex; gap:12px; flex-wrap:wrap; margin-bottom:6px;}
+.scorecard{
+  flex:1; min-width:120px; border:2px solid var(--tc,var(--line)); border-radius:14px;
+  padding:12px 10px; text-align:center; background:#0d1322;
+}
+.scorecard .nm{font-size:15px; color:var(--muted); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.scorecard .pts{font-size:clamp(30px,6vw,52px); font-weight:800; line-height:1.1; color:var(--tc,var(--text));}
+.scorecard .pts.bump{animation:bump .45s ease;}
+@keyframes bump{0%{transform:scale(1);}40%{transform:scale(1.25);}100%{transform:scale(1);}}
+
+/* 문항 */
+.qmeta{display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
+.pill{display:inline-block; padding:4px 12px; border-radius:999px; background:var(--surface2); border:1px solid var(--line); font-size:14px; color:var(--muted);}
+.stem{color:var(--muted); font-size:16px; margin:0 0 8px;}
+.context{
+  font-size:clamp(22px,3.4vw,34px); font-weight:700; line-height:1.5; margin:8px 0 18px;
+  word-break:keep-all;
+}
+.context mark{background:rgba(124,92,255,.32); color:#fff; padding:0 .12em; border-radius:6px; font-weight:800;}
+.opts{display:flex; flex-direction:column; gap:12px;}
+.opt{
+  display:flex; align-items:center; gap:14px; width:100%; text-align:left;
+  min-height:56px; padding:14px 16px; border:1px solid var(--line); border-radius:14px;
+  background:var(--surface2); color:var(--text); font-size:clamp(18px,2.4vw,24px); font-weight:600; cursor:pointer;
+}
+.opt .ix{flex:0 0 auto; width:34px; height:34px; border-radius:9px; background:#0d1322; border:1px solid var(--line);
+  display:inline-flex; align-items:center; justify-content:center; font-weight:800; color:var(--muted);}
+.opt.correct{border-color:var(--ok); background:rgba(62,207,142,.16);}
+.opt.correct .ix{background:var(--ok); color:#06281a; border-color:transparent;}
+.opt.chosen-wrong{border-color:var(--no); background:rgba(255,107,107,.14);}
+.opt.chosen-wrong .ix{background:var(--no); color:#3a0d0d; border-color:transparent;}
+.opt[disabled]{cursor:default;}
+.opt .res{margin-left:auto; font-weight:800; font-size:20px;}
+
+/* 진행자 채점 패널 */
+.award{margin-top:18px;}
+.award h3{font-size:17px; margin:0 0 10px; color:var(--muted); font-weight:700;}
+.teampick-row{display:flex; gap:10px; flex-wrap:wrap;}
+.teampick{
+  flex:1; min-width:120px; min-height:56px; border:2px solid var(--tc,var(--line)); border-radius:14px;
+  background:#0d1322; color:var(--text); font-size:18px; font-weight:800; cursor:pointer;
+}
+.teampick.none{border-color:var(--line); color:var(--muted); font-weight:700;}
+
+/* 정답 풀이 */
+.reveal{margin-top:14px; padding:14px 16px; border-radius:14px; background:#0d1322; border:1px solid var(--line);}
+.reveal .ans{font-size:clamp(18px,2.6vw,24px); font-weight:800; color:var(--ok);}
+.reveal .ans .icon{margin-right:6px;}
+.reveal .exp{margin-top:6px; color:var(--text); font-size:16px;}
+
+/* 피드백 배너 */
+.banner{margin-top:14px; padding:14px 16px; border-radius:14px; font-weight:800; font-size:20px; display:flex; align-items:center; gap:10px;}
+.banner.ok{background:rgba(62,207,142,.16); border:1px solid var(--ok); color:#bff4dc;}
+.banner.no{background:rgba(255,107,107,.14); border:1px solid var(--no); color:#ffd0d0;}
+.banner .icon{font-size:24px;}
+
+/* 핸드오프 */
+.handoff{text-align:center; padding:30px 16px;}
+.handoff .who{font-size:clamp(26px,6vw,48px); font-weight:900; margin:10px 0; color:var(--tc,var(--brand));}
+.handoff .turnbadge{display:inline-block; padding:6px 16px; border-radius:999px; background:var(--surface2); border:1px solid var(--line); color:var(--muted); font-size:15px; margin-bottom:8px;}
+
+/* 진행 표시 */
+.progress{display:flex; justify-content:space-between; align-items:center; gap:10px; color:var(--muted); font-size:15px; margin-bottom:6px;}
+.bar{height:8px; background:#0d1322; border:1px solid var(--line); border-radius:999px; overflow:hidden;}
+.bar > i{display:block; height:100%; background:linear-gradient(90deg,var(--brand),var(--brand2)); width:0;}
+
+/* 끝 화면 */
+.together{
+  text-align:center; padding:26px 16px; border-radius:18px; margin-bottom:18px;
+  background:linear-gradient(135deg,rgba(91,140,255,.18),rgba(124,92,255,.18)); border:1px solid var(--line);
+}
+.together .lbl{color:var(--muted); font-size:16px; font-weight:700;}
+.together .big{font-size:clamp(44px,12vw,96px); font-weight:900; line-height:1; margin:6px 0; letter-spacing:-1px;}
+.together .cheer{color:var(--text); font-size:17px; margin-top:6px;}
+.rank{display:flex; flex-direction:column; gap:10px; margin:14px 0;}
+.rankrow{display:flex; align-items:center; gap:12px; border:2px solid var(--tc,var(--line)); border-radius:14px; padding:12px 14px; background:#0d1322;}
+.rankrow .pos{font-size:22px; font-weight:900; width:42px; text-align:center;}
+.rankrow .nm{font-weight:800; font-size:19px; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.rankrow .pt{font-size:22px; font-weight:900; color:var(--tc,var(--text));}
+.rankrow.lead{box-shadow:0 0 0 2px rgba(255,204,102,.35) inset;}
+
+.note{background:#0d1322; border:1px dashed var(--line); border-radius:12px; padding:12px 14px; color:var(--muted); font-size:14px;}
+.kbd{display:inline-block; padding:1px 7px; border:1px solid var(--line); border-radius:6px; background:var(--surface2); font-size:13px;}
+.err{color:var(--no); font-weight:700;}
+a.link{color:var(--brand);}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>모둠 대항 팀전</h1>
+  <p class="sub">우리 모둠이 함께 낱말의 뜻을 맞혀요. 이기는 것보다 <b>함께 푼다</b>는 게 핵심이에요.</p>
+
+  <!-- ===================== 1) 시작/설정 ===================== -->
+  <section id="setupScreen">
+    <div class="card" id="loadErr" style="display:none">
+      <p class="err">문항 데이터를 불러오지 못했어요.</p>
+      <p class="muted small">이 파일은 <code>../../data/items.js</code>(window.VOCAB_ITEMS)와 같은 폴더 구조에서 열어야 해요.</p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px; font-size:18px;">진행 방식</h3>
+      <div class="seg" role="group" aria-label="진행 방식 선택">
+        <button id="modeHost" aria-pressed="true">진행자 모드</button>
+        <button id="modeAlt"  aria-pressed="false">번갈아 모드</button>
+      </div>
+      <p class="muted small" id="modeDesc">큰 화면에 문제를 띄우고, 선생님이 읽어 준 뒤 맞힌 모둠을 탭해 점수를 줘요. 모둠 2~4개.</p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px; font-size:18px;">학년</h3>
+      <div class="seg" role="group" aria-label="학년 선택">
+        <button data-grade="0" aria-pressed="true">전체</button>
+        <button data-grade="3" aria-pressed="false">3학년</button>
+        <button data-grade="4" aria-pressed="false">4학년</button>
+        <button data-grade="5" aria-pressed="false">5학년</button>
+        <button data-grade="6" aria-pressed="false">6학년</button>
+      </div>
+
+      <hr class="div">
+
+      <div id="teamCountWrap">
+        <h3 style="margin:0 0 10px; font-size:18px;">모둠 수</h3>
+        <div class="seg" role="group" aria-label="모둠 수 선택">
+          <button data-tcount="2" aria-pressed="true">2모둠</button>
+          <button data-tcount="3" aria-pressed="false">3모둠</button>
+          <button data-tcount="4" aria-pressed="false">4모둠</button>
+        </div>
+      </div>
+
+      <h3 style="margin:14px 0 6px; font-size:18px;">모둠 이름 <span class="muted small">(비워도 돼요)</span></h3>
+      <div class="namegrid" id="nameGrid"><!-- JS로 채움 --></div>
+
+      <h3 style="margin:14px 0 6px; font-size:18px;" id="roundsTitle">문제 수</h3>
+      <p class="muted small" id="roundsHint" style="margin:0 0 8px;">전체에서 이만큼 출제해요.</p>
+      <div class="seg" role="group" aria-label="문제 수 선택">
+        <button data-rounds="6"  aria-pressed="false">6개</button>
+        <button data-rounds="10" aria-pressed="true">10개</button>
+        <button data-rounds="16" aria-pressed="false">16개</button>
+      </div>
+    </div>
+
+    <button class="btn primary big" id="startBtn">시작하기</button>
+    <p class="note" style="margin-top:14px;">큰 화면(교실 프로젝터)에서도, 휴대폰 세로 화면에서도 잘 보이도록 글씨가 커져요. 키보드: 보기 <span class="kbd">1</span>~<span class="kbd">5</span>, 다음 <span class="kbd">Enter</span>.</p>
+  </section>
+
+  <!-- ===================== 2) 핸드오프 (번갈아 모드) ===================== -->
+  <section id="handoffScreen" class="hidden">
+    <div class="card handoff" id="handoffCard">
+      <div class="turnbadge" id="handoffBadge">다음 차례</div>
+      <div class="who" id="handoffWho">모둠</div>
+      <p class="muted" id="handoffSub">이 모둠이 풀 차례예요. 준비되면 시작!</p>
+      <button class="btn primary big" id="handoffStart" style="margin-top:10px;">우리 모둠 시작</button>
+    </div>
+  </section>
+
+  <!-- ===================== 3) 플레이 ===================== -->
+  <section id="playScreen" class="hidden">
+    <!-- 점수판 -->
+    <div class="card" id="scoreboardCard">
+      <div class="score-row" id="scoreRow"><!-- JS --></div>
+    </div>
+
+    <div class="card">
+      <div class="progress">
+        <span id="progText">1 / 10</span>
+        <span id="turnTag" class="hidden"></span>
+      </div>
+      <div class="bar"><i id="progBar"></i></div>
+    </div>
+
+    <div class="card">
+      <div class="qmeta">
+        <span class="pill" id="typePill">뜻풀이</span>
+        <span class="pill" id="gradePill">3학년</span>
+      </div>
+      <p class="stem" id="stemText">밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.</p>
+      <p class="context" id="contextText"></p>
+      <div class="opts" id="optsBox"><!-- JS --></div>
+
+      <!-- 진행자 모드: 정답 공개 후 모둠 채점 -->
+      <div class="award hidden" id="awardBox">
+        <h3>어느 모둠이 맞혔나요?</h3>
+        <div class="teampick-row" id="teamPickRow"><!-- JS --></div>
+      </div>
+
+      <!-- 번갈아 모드: O/X 배너 -->
+      <div class="banner hidden" id="feedback"></div>
+
+      <!-- 정답 풀이 (두 모드 공통) -->
+      <div class="reveal hidden" id="revealBox">
+        <div class="ans" id="revealAns"></div>
+        <div class="exp" id="revealExp"></div>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn primary big hidden" id="nextBtn">다음 문제</button>
+      </div>
+    </div>
+
+    <button class="btn ghost small" id="quitBtn" style="max-width:160px;">그만두고 결과 보기</button>
+  </section>
+
+  <!-- ===================== 4) 끝 화면 ===================== -->
+  <section id="endScreen" class="hidden">
+    <div class="together">
+      <div class="lbl">우리 반이 함께 푼 총 개수</div>
+      <div class="big" id="totalSolved">0</div>
+      <div class="cheer" id="cheerLine">모두가 함께 도전했어요. 잘했어요!</div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 4px; font-size:18px;">모둠 순위</h3>
+      <p class="muted small" style="margin:0 0 12px;">순위는 거들 뿐, 오늘은 우리 모두가 함께 풀어낸 날이에요.</p>
+      <div class="rank" id="rankBox"><!-- JS --></div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn primary big" id="againBtn">한 판 더</button>
+      <button class="btn big" id="homeBtn">설정으로</button>
+    </div>
+  </section>
+</div>
+
+<script src="../../data/items.js"></script>
+<script>
+(function(){
+  "use strict";
+  function $(s){ return document.querySelector(s); }
+  function el(tag, cls){ var e=document.createElement(tag); if(cls) e.className=cls; return e; }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+
+  // ---- 데이터 ----
+  // 가/나/라 모두 context 문장이 있고 보기는 뜻/유의어, 정답=options[answer-1].
+  var TYPE_LABEL = { "가":"뜻풀이", "나":"낱말 뜻", "라":"비슷한 말" };
+  var ALL = (Array.isArray(window.VOCAB_ITEMS) ? window.VOCAB_ITEMS : []).filter(function(it){
+    return (it.type==="가" || it.type==="나" || it.type==="라")
+      && it.context && typeof it.context==="string"
+      && Array.isArray(it.options) && it.options.length>=2
+      && typeof it.answer==="number" && it.answer>=1 && it.answer<=it.options.length;
+  });
+  if(!ALL.length){ $("#loadErr").style.display="block"; }
+
+  function shuffle(a){ a=a.slice(); for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+  function highlight(context, word){
+    var safe=esc(context), w=esc(word);
+    if(w && safe.indexOf(w)!==-1){ return safe.split(w).join('<mark>'+w+'</mark>'); }
+    return safe;
+  }
+  // 보기 글로 짧은 풀이 문장(자연스러운 한국어)
+  function explainText(it){
+    var ans = it.options[it.answer-1];
+    if(it.type==="라"){ return '"'+it.word+'"와 뜻이 비슷한 말은 '+'<b>'+esc(ans)+'</b>'+'예요.'; }
+    return '"'+it.word+'"의 뜻은 '+'<b>'+esc(ans)+'</b>'+'예요.';
+  }
+
+  // ---- 모둠 색 ----
+  var TEAM_COLORS = ["var(--t0)","var(--t1)","var(--t2)","var(--t3)"];
+  function defaultTeamName(i){ return "모둠 "+(i+1); }
+
+  // ---- 상태 ----
+  var LS_KEY = "teamBattle.v1";
+  var state = {
+    mode: "host",       // "host" | "alt"
+    grade: 0,           // 0=전체
+    teamCount: 2,
+    names: ["모둠 1","모둠 2","모둠 3","모둠 4"],
+    rounds: 10,
+    scores: [0,0,0,0],
+    queue: [],          // 출제 문항 배열
+    qIndex: 0,
+    current: null,
+    answered: false,    // 정답 공개 여부
+    // 번갈아 모드 전용
+    altTurn: 0,         // 현재 차례 모둠 (0|1)
+    altStep: 0          // 현재 모둠이 이번 차례에 푼 문제 수
+  };
+
+  function loadLocal(){
+    try{
+      var raw=localStorage.getItem(LS_KEY); if(!raw) return;
+      var o=JSON.parse(raw);
+      if(o && Array.isArray(o.names)){ for(var i=0;i<4;i++){ if(o.names[i]) state.names[i]=o.names[i]; } }
+      if(o && o.mode) state.mode=o.mode;
+    }catch(e){}
+  }
+  function saveLocal(){
+    try{ localStorage.setItem(LS_KEY, JSON.stringify({ names:state.names, mode:state.mode })); }catch(e){}
+  }
+
+  // ---- 화면 전환 ----
+  function show(id){
+    ["setupScreen","handoffScreen","playScreen","endScreen"].forEach(function(s){
+      var n=$("#"+s); if(n) n.classList.toggle("hidden", s!==id);
+    });
+    window.scrollTo(0,0);
+  }
+
+  // ---- 세그먼트 헬퍼 ----
+  // ===== 설정 화면 구성 =====
+  function teamNameCount(){ return state.mode==="alt" ? 2 : state.teamCount; }
+
+  function renderNameInputs(){
+    var grid=$("#nameGrid"); grid.innerHTML="";
+    var n=teamNameCount();
+    for(var i=0;i<n;i++){
+      var row=el("div","namerow");
+      var dot=el("span","dot"); dot.style.background=TEAM_COLORS[i];
+      var label=el("label"); label.setAttribute("for","tn"+i); label.textContent=defaultTeamName(i);
+      var inp=el("input","field"); inp.id="tn"+i; inp.type="text"; inp.maxLength=12;
+      inp.placeholder=defaultTeamName(i);
+      inp.value = (state.names[i] && state.names[i]!==defaultTeamName(i)) ? state.names[i] : "";
+      inp.setAttribute("aria-label","모둠 "+(i+1)+" 이름");
+      (function(idx,input){ input.addEventListener("input", function(){
+        state.names[idx] = input.value.trim() || defaultTeamName(idx);
+      }); })(i,inp);
+      var col=el("div"); col.style.flex="1"; col.appendChild(label); col.appendChild(inp);
+      row.appendChild(dot); row.appendChild(col);
+      grid.appendChild(row);
+    }
+  }
+
+  function applyMode(mode){
+    state.mode=mode;
+    $("#modeHost").setAttribute("aria-pressed", mode==="host"?"true":"false");
+    $("#modeAlt").setAttribute("aria-pressed",  mode==="alt"?"true":"false");
+    if(mode==="host"){
+      $("#modeDesc").textContent="큰 화면에 문제를 띄우고, 선생님이 읽어 준 뒤 맞힌 모둠을 탭해 점수를 줘요. 모둠 2~4개.";
+      $("#teamCountWrap").classList.remove("hidden");
+      $("#roundsTitle").textContent="문제 수";
+      $("#roundsHint").textContent="이 라운드 수만큼 출제하고, 매번 어느 모둠이 맞혔는지 골라요.";
+    }else{
+      $("#modeDesc").textContent="두 모둠이 한 기기로 번갈아 풀어요. 모둠이 바뀔 때 핸드오프 화면이 나와요. (2모둠)";
+      $("#teamCountWrap").classList.add("hidden");
+      state.teamCount=2;
+      $("#roundsTitle").textContent="한 모둠당 문제 수";
+      $("#roundsHint").textContent="각 모둠이 이만큼씩 풀어요(두 모둠 합쳐 두 배).";
+    }
+    renderNameInputs();
+  }
+
+  // ===== 출제 큐 =====
+  function buildQueue(){
+    var pool = ALL.filter(function(it){ return state.grade===0 || it.grade===state.grade; });
+    if(!pool.length) pool = ALL.slice();
+    pool = shuffle(pool);
+    var need = state.mode==="alt" ? state.rounds*2 : state.rounds;
+    // 부족하면 반복 허용(재섞기)
+    var q=[];
+    while(q.length<need){
+      var batch = shuffle(pool);
+      for(var i=0;i<batch.length && q.length<need;i++){ q.push(batch[i]); }
+      if(!batch.length) break;
+    }
+    state.queue=q.slice(0,need);
+  }
+
+  // ===== 점수판 (진행자 모드) =====
+  function renderScoreboard(){
+    var row=$("#scoreRow"); row.innerHTML="";
+    $("#scoreboardCard").classList.toggle("hidden", state.mode!=="host" && state.mode!=="alt");
+    var n = state.mode==="alt" ? 2 : state.teamCount;
+    for(var i=0;i<n;i++){
+      var c=el("div","scorecard"); c.style.setProperty("--tc", TEAM_COLORS[i]);
+      var nm=el("div","nm"); nm.textContent=state.names[i]||defaultTeamName(i);
+      var pts=el("div","pts"); pts.id="pts"+i; pts.textContent=state.scores[i];
+      c.appendChild(nm); c.appendChild(pts); row.appendChild(c);
+    }
+  }
+  function bumpScore(i){
+    var p=$("#pts"+i); if(!p) return;
+    p.textContent=state.scores[i];
+    p.classList.remove("bump"); void p.offsetWidth; p.classList.add("bump");
+  }
+
+  // ===== 진행 표시 =====
+  function renderProgress(){
+    var total = state.queue.length;
+    var cur = state.qIndex+1;
+    $("#progText").textContent = cur+" / "+total;
+    $("#progBar").style.width = Math.round((state.qIndex/total)*100)+"%";
+    var tag=$("#turnTag");
+    if(state.mode==="alt"){
+      tag.classList.remove("hidden");
+      tag.textContent = "지금 차례: "+(state.names[state.altTurn]||defaultTeamName(state.altTurn));
+      tag.style.color = TEAM_COLORS[state.altTurn];
+    }else{
+      tag.classList.add("hidden");
+    }
+  }
+
+  // ===== 문항 렌더 =====
+  function renderQuestion(){
+    var it=state.current; state.answered=false;
+    $("#typePill").textContent = TYPE_LABEL[it.type]||"낱말";
+    $("#gradePill").textContent = it.grade+"학년";
+    $("#stemText").textContent = it.stem || "밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.";
+    $("#contextText").innerHTML = highlight(it.context, it.word);
+
+    // 보기
+    var box=$("#optsBox"); box.innerHTML="";
+    it.options.forEach(function(opt, idx){
+      var b=el("button","opt");
+      b.type="button"; b.dataset.idx=idx; b.setAttribute("aria-label", (idx+1)+"번 "+opt);
+      var ix=el("span","ix"); ix.textContent=(idx+1);
+      var tx=el("span"); tx.style.flex="1"; tx.textContent=opt;
+      b.appendChild(ix); b.appendChild(tx);
+      b.addEventListener("click", function(){ onChoose(idx); });
+      box.appendChild(b);
+    });
+
+    // 패널 초기화
+    $("#awardBox").classList.add("hidden");
+    $("#feedback").classList.add("hidden");
+    $("#revealBox").classList.add("hidden");
+    $("#nextBtn").classList.add("hidden");
+
+    if(state.mode==="host"){
+      // 진행자: 보기는 정답 확인용. 아무 보기나 누르면(또는 바로) 정답을 공개하고 채점.
+      $("#stemText").innerHTML = esc(it.stem||"밑줄 친 낱말의 뜻으로 알맞은 것을 고르세요.")
+        + ' <span class="muted small">— 읽어 주고, 정답을 누르면 공개돼요.</span>';
+    }
+    renderProgress();
+  }
+
+  // 보기 선택
+  function onChoose(idx){
+    if(state.answered) return;
+    var it=state.current; var correctIdx=it.answer-1;
+    if(state.mode==="host"){
+      revealHost(correctIdx);
+    }else{
+      revealAlt(idx, correctIdx);
+    }
+  }
+
+  function markOptions(correctIdx, chosenIdx){
+    var btns=$("#optsBox").querySelectorAll(".opt");
+    Array.prototype.forEach.call(btns, function(b,i){
+      b.setAttribute("disabled","");
+      if(i===correctIdx){ b.classList.add("correct");
+        var r=el("span","res"); r.textContent="O 정답"; b.appendChild(r); }
+      if(chosenIdx!=null && i===chosenIdx && chosenIdx!==correctIdx){
+        b.classList.add("chosen-wrong");
+        var r2=el("span","res"); r2.textContent="X"; b.appendChild(r2); }
+    });
+  }
+
+  function showReveal(){
+    var it=state.current;
+    $("#revealBox").classList.remove("hidden");
+    $("#revealAns").innerHTML = '<span class="icon">O</span>정답: '+(it.answer)+'번  '+esc(it.options[it.answer-1]);
+    $("#revealExp").innerHTML = explainText(it);
+  }
+
+  // 진행자 모드 공개 + 채점 패널
+  function revealHost(correctIdx){
+    state.answered=true;
+    markOptions(correctIdx, null);
+    showReveal();
+    // 어느 모둠이 맞혔나 패널
+    var award=$("#awardBox"); award.classList.remove("hidden");
+    var row=$("#teamPickRow"); row.innerHTML="";
+    for(var i=0;i<state.teamCount;i++){
+      (function(ti){
+        var b=el("button","teampick"); b.style.setProperty("--tc", TEAM_COLORS[ti]);
+        b.textContent="+1 "+(state.names[ti]||defaultTeamName(ti));
+        b.addEventListener("click", function(){ awardTeam(ti); });
+        row.appendChild(b);
+      })(i);
+    }
+    var none=el("button","teampick none");
+    none.textContent="아무도 못 맞힘";
+    none.addEventListener("click", function(){ awardTeam(-1); });
+    row.appendChild(none);
+    $("#nextBtn").classList.remove("hidden");
+    $("#nextBtn").focus();
+  }
+  function awardTeam(ti){
+    // 한 라운드 한 번만 가점되도록: 누르면 패널 잠금
+    var row=$("#teamPickRow");
+    Array.prototype.forEach.call(row.querySelectorAll(".teampick"), function(b){ b.setAttribute("disabled",""); b.style.opacity=".5"; });
+    if(ti>=0){ state.scores[ti]+=1; bumpScore(ti); }
+    // 다시 누르고 싶으면 같은 라운드에서 취소/재선택 허용
+    var redo=el("button","btn ghost small"); redo.textContent="채점 다시"; redo.style.maxWidth="120px"; redo.style.marginTop="10px";
+    if(!$("#awardRedo")){ redo.id="awardRedo"; redo.addEventListener("click", function(){ revealHost(state.current.answer-1); });
+      $("#awardBox").appendChild(redo); }
+  }
+
+  // 번갈아 모드 공개
+  function revealAlt(chosenIdx, correctIdx){
+    state.answered=true;
+    var ok = chosenIdx===correctIdx;
+    markOptions(correctIdx, chosenIdx);
+    var fb=$("#feedback"); fb.classList.remove("hidden","ok","no");
+    fb.classList.add(ok?"ok":"no");
+    fb.innerHTML = ok
+      ? '<span class="icon">O</span> 맞았어요! '+(state.names[state.altTurn]||defaultTeamName(state.altTurn))+' +1'
+      : '<span class="icon">X</span> 아쉬워요. 다음에 또!';
+    if(ok){ state.scores[state.altTurn]+=1; bumpScore(state.altTurn); }
+    showReveal();
+    $("#nextBtn").classList.remove("hidden");
+    $("#nextBtn").focus();
+  }
+
+  // ===== 다음 문제 / 흐름 =====
+  function next(){
+    state.qIndex++;
+    if(state.mode==="alt"){
+      state.altStep++;
+      if(state.qIndex>=state.queue.length){ return finish(); }
+      if(state.altStep>=state.rounds){
+        // 차례 교대
+        state.altStep=0;
+        state.altTurn = state.altTurn===0?1:0;
+        state.current = state.queue[state.qIndex];
+        return showHandoff();
+      }
+      state.current = state.queue[state.qIndex];
+      renderQuestion();
+    }else{
+      if(state.qIndex>=state.queue.length){ return finish(); }
+      state.current = state.queue[state.qIndex];
+      renderQuestion();
+    }
+  }
+
+  function showHandoff(){
+    var card=$("#handoffCard");
+    card.style.setProperty("--tc", TEAM_COLORS[state.altTurn]);
+    $("#handoffBadge").textContent = "다음 차례";
+    $("#handoffWho").textContent = state.names[state.altTurn]||defaultTeamName(state.altTurn);
+    $("#handoffSub").textContent = "앞 모둠은 화면을 넘겨 주세요. 준비되면 시작!";
+    show("handoffScreen");
+    $("#handoffStart").focus();
+  }
+
+  // ===== 시작 =====
+  function startGame(){
+    if(!ALL.length){ return; }
+    // 이름 확정(빈 칸은 기본 이름)
+    for(var i=0;i<4;i++){ if(!state.names[i]) state.names[i]=defaultTeamName(i); }
+    state.scores=[0,0,0,0];
+    state.qIndex=0; state.altTurn=0; state.altStep=0;
+    buildQueue();
+    if(!state.queue.length){ return; }
+    state.current=state.queue[0];
+    saveLocal();
+    renderScoreboard();
+    if(state.mode==="alt"){
+      // 첫 모둠도 핸드오프 화면으로 시작(기기를 첫 모둠에게 넘겨 주도록)
+      showHandoff();
+    }else{
+      show("playScreen");
+      renderScoreboard();
+      renderQuestion();
+    }
+  }
+
+  // ===== 끝 화면 =====
+  function finish(){
+    // "우리 반이 함께 푼 총 개수": 출제된 라운드 수(=모두가 함께 도전한 문제 수)
+    var totalQuestions = state.queue.length;
+    $("#totalSolved").textContent = totalQuestions;
+
+    var n = state.mode==="alt" ? 2 : state.teamCount;
+    var sumCorrect=0; for(var i=0;i<n;i++) sumCorrect+=state.scores[i];
+
+    var cheer;
+    if(state.mode==="alt"){
+      cheer = "두 모둠이 번갈아 "+totalQuestions+"문제에 도전했어요. 함께라서 더 멀리 왔어요!";
+    }else{
+      cheer = "우리 반이 "+totalQuestions+"문제를 함께 풀었어요. 맞힌 문제 "+sumCorrect+"개, 모두 잘했어요!";
+    }
+    $("#cheerLine").textContent=cheer;
+
+    // 순위
+    var arr=[];
+    for(var k=0;k<n;k++){ arr.push({ i:k, name:state.names[k]||defaultTeamName(k), pts:state.scores[k] }); }
+    arr.sort(function(a,b){ return b.pts-a.pts; });
+    var rank=$("#rankBox"); rank.innerHTML="";
+    var topPts = arr.length?arr[0].pts:0;
+    arr.forEach(function(t, idx){
+      var prevTie = idx>0 && arr[idx-1].pts===t.pts;
+      var pos = prevTie ? rank.lastPos : (idx+1);
+      rank.lastPos = pos;
+      var r=el("div","rankrow"); r.style.setProperty("--tc", TEAM_COLORS[t.i]);
+      if(t.pts===topPts && topPts>0) r.classList.add("lead");
+      var medal = pos===1?"🥇":(pos===2?"🥈":(pos===3?"🥉":""));
+      var p=el("div","pos"); p.textContent = medal || pos;
+      var nm=el("div","nm"); nm.textContent=t.name;
+      var pt=el("div","pt"); pt.textContent=t.pts+"점";
+      r.appendChild(p); r.appendChild(nm); r.appendChild(pt);
+      rank.appendChild(r);
+    });
+
+    try{ localStorage.setItem("teamBattle.last", JSON.stringify({
+      mode:state.mode, names:state.names.slice(0,n), scores:state.scores.slice(0,n), total:totalQuestions
+    })); }catch(e){}
+
+    show("endScreen");
+    $("#againBtn").focus();
+  }
+
+  // ===== 이벤트 바인딩 =====
+  // 학년/모둠수/문제수 세그먼트는 부모 .card 내부에서 data 속성으로 구분
+  document.addEventListener("click", function(e){
+    var b=e.target.closest("button"); if(!b) return;
+
+    if(b.hasAttribute("data-grade")){
+      setPressed(b); state.grade=parseInt(b.getAttribute("data-grade"),10); return;
+    }
+    if(b.hasAttribute("data-tcount")){
+      setPressed(b); state.teamCount=parseInt(b.getAttribute("data-tcount"),10); renderNameInputs(); return;
+    }
+    if(b.hasAttribute("data-rounds")){
+      setPressed(b); state.rounds=parseInt(b.getAttribute("data-rounds"),10); return;
+    }
+  });
+  function setPressed(btn){
+    var grp=btn.parentElement;
+    Array.prototype.forEach.call(grp.querySelectorAll("button"), function(x){ x.setAttribute("aria-pressed","false"); });
+    btn.setAttribute("aria-pressed","true");
+  }
+
+  // 모드 토글
+  $("#modeHost").addEventListener("click", function(){ applyMode("host"); });
+  $("#modeAlt").addEventListener("click",  function(){ applyMode("alt"); });
+
+  // 시작
+  $("#startBtn").addEventListener("click", startGame);
+
+  // 핸드오프 시작
+  $("#handoffStart").addEventListener("click", function(){
+    show("playScreen");
+    renderScoreboard();
+    renderQuestion();
+  });
+
+  // 다음
+  $("#nextBtn").addEventListener("click", next);
+
+  // 그만두기
+  $("#quitBtn").addEventListener("click", function(){
+    // 현재까지로 결과 표시 (남은 큐는 잘라 총 개수는 진행한 만큼)
+    state.queue = state.queue.slice(0, state.qIndex + (state.answered?1:0));
+    if(!state.queue.length){ show("setupScreen"); return; }
+    finish();
+  });
+
+  // 다시
+  $("#againBtn").addEventListener("click", startGame);
+  $("#homeBtn").addEventListener("click", function(){ applyMode(state.mode); show("setupScreen"); });
+
+  // 키보드: 1~5 보기, Enter 다음
+  document.addEventListener("keydown", function(e){
+    if($("#playScreen").classList.contains("hidden")) return;
+    if(e.key>="1" && e.key<="9" && !state.answered){
+      var idx=parseInt(e.key,10)-1;
+      var btns=$("#optsBox").querySelectorAll(".opt");
+      if(idx<btns.length){ e.preventDefault(); onChoose(idx); }
+    }else if(e.key==="Enter"){
+      if(!$("#nextBtn").classList.contains("hidden")){ e.preventDefault(); next(); }
+    }
+  });
+
+  // 초기: 저장된 이름/모드 불러오고 화면 렌더
+  loadLocal();
+  applyMode(state.mode);
+})();
+</script>
+</body>
+</html>
